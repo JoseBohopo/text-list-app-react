@@ -70,3 +70,30 @@ test("restores focus after closing the dialog and filters", async ({
   await expect(page.getByRole("group", { name: "Filters" })).not.toBeVisible();
   await expect(filterButton).toBeFocused();
 });
+
+test("restores undo history after reload", async ({ page }) => {
+  await page.goto("/");
+
+  await page.getByRole("button", { name: "Add item", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("textbox", { name: "Item name" }).fill("Saved task");
+  await dialog.getByRole("button", { name: "Add item" }).click();
+
+  const complete = page.getByRole("button", { name: "Complete Saved task" });
+  await complete.click();
+
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const saved = localStorage.getItem("listStore");
+        return saved?.includes('"completed":true') ?? false;
+      })
+    )
+    .toBe(true);
+
+  await page.reload();
+  await expect(complete).toHaveAttribute("aria-pressed", "true");
+
+  await page.getByRole("button", { name: "Undo last action" }).click();
+  await expect(complete).toHaveAttribute("aria-pressed", "false");
+});

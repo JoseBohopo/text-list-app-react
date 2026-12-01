@@ -102,6 +102,198 @@ describe("removeSelected", () => {
   });
 });
 
+describe("removeItem", () => {
+  it("removes only the specified item and restores it with undo", () => {
+    const store = useListStore.getState();
+    store.addItem("a");
+    store.addItem("b");
+    store.addItem("c");
+
+    const targetId = useListStore.getState().items[1].id;
+    useListStore.getState().setFocusIndex(2);
+
+    useListStore.getState().removeItem(targetId);
+
+    expect(useListStore.getState().items.map((item) => item.text)).toEqual([
+      "a",
+      "c",
+    ]);
+    expect(useListStore.getState().focusedIndex).toBe(1);
+
+    expect(useListStore.getState().undo()).toBe(true);
+    expect(useListStore.getState().items.map((item) => item.text)).toEqual([
+      "a",
+      "b",
+      "c",
+    ]);
+    expect(useListStore.getState().focusedIndex).toBe(2);
+  });
+
+  it("does nothing when the item does not exist", () => {
+    useListStore.getState().addItem("a");
+
+    const before = useListStore.getState();
+    const historyLength = before.history.length;
+
+    useListStore.getState().removeItem(-1);
+
+    expect(useListStore.getState().items).toEqual(before.items);
+    expect(useListStore.getState().history).toHaveLength(historyLength);
+  });
+});
+
+describe("combineItems", () => {
+  it("restores both tasks separately with one undo", () => {
+    useListStore
+      .getState()
+      .addItem("Buy eggs", "high", "shopping", "2026-12-01");
+
+    const original = useListStore.getState().items[0];
+
+    useListStore.getState().combineItems(
+      original.id,
+      {
+        text: "Buy bread",
+        priority: "low",
+        category: "shopping",
+        dueDate: "2026-12-05",
+      },
+      {
+        text: "Buy bread and eggs",
+        priority: "high",
+        category: "shopping",
+        dueDate: "2026-12-03",
+      },
+      original
+    );
+
+    expect(useListStore.getState().items).toHaveLength(1);
+    expect(useListStore.getState().items[0]).toMatchObject({
+      text: "Buy bread and eggs",
+      dueDate: "2026-12-03",
+    });
+
+    expect(useListStore.getState().undo()).toBe(true);
+
+    const restored = useListStore.getState().items;
+    expect(restored).toHaveLength(2);
+    expect(restored[0]).toEqual(original);
+    expect(restored[1]).toMatchObject({
+      text: "Buy bread",
+      priority: "low",
+      category: "shopping",
+      dueDate: "2026-12-05",
+      completed: false,
+      selected: false,
+    });
+    expect(restored[1].id).not.toBe(original.id);
+  });
+
+  it("does not combine a completed task", () => {
+    useListStore.getState().addItem("Buy eggs");
+    const id = useListStore.getState().items[0].id;
+
+    useListStore.getState().completedItem(id);
+
+    const before = useListStore.getState().items;
+    const historyLength = useListStore.getState().history.length;
+
+    const original = useListStore.getState().items[0];
+
+    const applied = useListStore.getState().combineItems(
+      id,
+      { text: "Buy bread", priority: "medium", category: "shopping" },
+      {
+        text: "Buy bread and eggs",
+        priority: "medium",
+        category: "shopping",
+        dueDate: "2026-12-05",
+      },
+      original
+    );
+
+    expect(applied).toBe(false);
+    expect(useListStore.getState().items).toEqual(before);
+    expect(useListStore.getState().history).toHaveLength(historyLength);
+  });
+
+  it("restores both tasks after rehydration and undo", async () => {
+    useListStore.getState().addItem("Buy eggs");
+    const original = useListStore.getState().items[0];
+
+    useListStore.getState().combineItems(
+      original.id,
+      { text: "Buy bread", priority: "low", category: "shopping" },
+      {
+        text: "Buy bread and eggs",
+        priority: "high",
+        category: "shopping",
+        dueDate: "2026-12-03",
+      },
+      original
+    );
+
+    const saved = localStorage.getItem("listStore");
+    if (saved === null) throw new Error("Store was not saved");
+
+    useListStore.getState().reset();
+    localStorage.setItem("listStore", saved);
+    await useListStore.persist.rehydrate();
+
+    expect(useListStore.getState().undo()).toBe(true);
+    expect(useListStore.getState().items.map((item) => item.text)).toEqual([
+      "Buy eggs",
+      "Buy bread",
+    ]);
+  });
+
+  it("uses the chosen priority and category", () => {
+    useListStore.getState().addItem("Buy eggs", "high", "work");
+    const original = useListStore.getState().items[0];
+
+    useListStore.getState().combineItems(
+      original.id,
+      { text: "Buy bread", priority: "low", category: "shopping" },
+      {
+        text: "Buy bread and eggs",
+        priority: "low",
+        category: "work",
+      },
+      original
+    );
+
+    expect(useListStore.getState().items[0]).toMatchObject({
+      text: "Buy bread and eggs",
+      priority: "low",
+      category: "work",
+    });
+  });
+
+  it("does not combine if the existing task changed during review", () => {
+    useListStore.getState().addItem("Buy eggs", "high", "shopping");
+    const original = useListStore.getState().items[0];
+
+    useListStore.getState().updateItem(original.id, {
+      text: "Buy organic eggs",
+    });
+
+    const before = useListStore.getState();
+
+    const applied = useListStore
+      .getState()
+      .combineItems(
+        original.id,
+        { text: "Buy bread", priority: "low", category: "shopping" },
+        { text: "Buy bread and eggs", priority: "high", category: "shopping" },
+        original
+      );
+
+    expect(applied).toBe(false);
+    expect(useListStore.getState().items).toEqual(before.items);
+    expect(useListStore.getState().history).toHaveLength(before.history.length);
+  });
+});
+
 describe("removeSelected — focusedIndex", () => {
   it("sets focusedIndex to -1 when list is empty after removal", () => {
     useListStore.getState().addItem("a");
@@ -233,6 +425,7 @@ describe("undo", () => {
       expect(JSON.parse(savedAfter)).toMatchObject({
         state: {
           items: [{ text: "First task" }, { text: "Second task" }],
+          history: [{ items: [] }, { items: [{ text: "First task" }] }],
         },
       });
     } finally {

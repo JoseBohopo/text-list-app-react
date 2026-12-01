@@ -56,3 +56,26 @@ it("explains that saving is disabled after a read error", () => {
     usePersistenceStatus.getState().setStatus("ok");
   }
 });
+
+it("explains a cross-tab conflict and offers to reload", () => {
+  const { unmount } = render(<App />);
+
+  try {
+    act(() => {
+      usePersistenceStatus.getState().setStatus("conflict");
+    });
+
+    const alert = screen.getByRole("alert");
+
+    expect(alert).toHaveTextContent("Another tab saved a newer list");
+    expect(alert).toHaveTextContent("Changes in this tab are not saved");
+    expect(
+      screen.getByRole("button", {
+        name: "Discard local changes and reload",
+      })
+    ).toBeVisible();
+  } finally {
+    unmount();
+    usePersistenceStatus.getState().setStatus("ok");
+  }
+});

@@ -14,12 +14,19 @@ const snapshot = (s: { items: ListStore["items"]; focusedIndex: number }) => ({
 
 const HISTORY_LIMIT = 20;
 
+const STORAGE_NAME = "listStore";
+
 let readFailed = false;
+let conflictDetected = false;
+let pendingWrites = 0;
+let lastKnownValue: string | null = null;
 
 const jsonStorage = createJSONStorage<ListStore>(
   () => ({
     getItem: (name) => {
       const saved = localStorage.getItem(name);
+      lastKnownValue = saved;
+
       if (saved === null) return null;
 
       const parsed: unknown = JSON.parse(saved);
@@ -55,14 +62,39 @@ const storage: PersistStorage<ListStore> = {
       throw error;
     }
   },
-  setItem: (name, value) => {
-    if (readFailed) return;
+  setItem: async (name, value) => {
+    if (readFailed || conflictDetected) return;
+
+    const lockManager =
+      typeof navigator === "undefined" ? undefined : navigator.locks;
+
+    if (!lockManager) {
+      usePersistenceStatus.getState().setStatus("write-error");
+      console.error("Web Locks is unavailable; task data was not saved.");
+      return;
+    }
+
+    pendingWrites += 1;
 
     try {
-      jsonStorage.setItem(name, value);
-      usePersistenceStatus.getState().setStatus("ok");
-    } catch {
+      await lockManager.request(`text-list-app:${name}`, () => {
+        if (conflictDetected) return;
+
+        if (localStorage.getItem(name) !== lastKnownValue) {
+          conflictDetected = true;
+          usePersistenceStatus.getState().setStatus("conflict");
+          return;
+        }
+
+        jsonStorage.setItem(name, value);
+        lastKnownValue = localStorage.getItem(name);
+        usePersistenceStatus.getState().setStatus("ok");
+      });
+    } catch (error) {
       usePersistenceStatus.getState().setStatus("write-error");
+      console.error("Could not save task data.", error);
+    } finally {
+      pendingWrites -= 1;
     }
   },
   removeItem: (name) => jsonStorage.removeItem(name),
@@ -84,6 +116,27 @@ function toggleCompletion(item: Item): Item {
     completed: !item.completed,
     completedAt: item.completed ? undefined : new Date().toISOString(),
   };
+}
+
+function allocateNextId(items: Item[]): number {
+  const highestId = items.reduce((max, item) => Math.max(max, item.id), 0);
+  nextId = Math.max(nextId, highestId + 1);
+  return nextId++;
+}
+
+function isSameItem(a: Item, b: Item): boolean {
+  return (
+    a.id === b.id &&
+    a.text === b.text &&
+    a.selected === b.selected &&
+    a.priority === b.priority &&
+    a.category === b.category &&
+    a.dueDate === b.dueDate &&
+    a.completed === b.completed &&
+    a.createdAt === b.createdAt &&
+    a.completedAt === b.completedAt &&
+    a.timeEstimate === b.timeEstimate
+  );
 }
 
 export const useListStore = create<ListStore>()(
@@ -145,6 +198,60 @@ export const useListStore = create<ListStore>()(
             false,
             "addItem"
           ),
+
+        combineItems: (existingId, draft, combined, expectedExisting) => {
+          let applied = false;
+
+          set(
+            (s) => {
+              const existing = s.items.find((item) => item.id === existingId);
+              if (
+                !existing ||
+                existing.completed ||
+                !isSameItem(existing, expectedExisting)
+              ) {
+                return s;
+              }
+              if (!existing || existing.completed) return s;
+
+              const createdAt = new Date().toISOString();
+              const draftItem: Item = {
+                ...draft,
+                id: allocateNextId(s.items),
+                selected: false,
+                completed: false,
+                createdAt,
+              };
+
+              const combinedItem: Item = {
+                ...existing,
+                ...combined,
+                dueDate: combined.dueDate,
+                id: allocateNextId(s.items),
+                selected: false,
+                completed: false,
+                completedAt: undefined,
+                createdAt,
+              };
+
+              applied = true;
+
+              return {
+                history: pushHistory({
+                  ...s,
+                  items: [...s.items, draftItem],
+                }),
+                items: s.items.map((item) =>
+                  item.id === existingId ? combinedItem : item
+                ),
+              };
+            },
+            false,
+            "combineItems"
+          );
+
+          return applied;
+        },
 
         toggleItem: (id) =>
           set(
@@ -282,10 +389,29 @@ export const useListStore = create<ListStore>()(
         getSelectedItem: () => get().items.find((item) => item.selected),
       }),
       {
-        name: "listStore",
+        name: STORAGE_NAME,
         storage,
       }
     ),
     { name: "ListStore" }
   )
 );
+
+if (typeof window !== "undefined") {
+  window.addEventListener("storage", (event) => {
+    if (event.key !== STORAGE_NAME || pendingWrites > 0 || conflictDetected) {
+      return;
+    }
+
+    void Promise.resolve(useListStore.persist.rehydrate())
+      .then(() => {
+        if (!readFailed && !conflictDetected) {
+          usePersistenceStatus.getState().setStatus("ok");
+        }
+      })
+      .catch((error: unknown) => {
+        usePersistenceStatus.getState().setStatus("read-error");
+        console.error("Could not synchronize tasks from another tab.", error);
+      });
+  });
+}

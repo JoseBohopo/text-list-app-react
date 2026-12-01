@@ -6,7 +6,10 @@ A accessible list manager built with React, TypeScript, and Zustand. Allows user
 
 ![Task list with priorities, categories and filters](<./public/Screenshot 2026-11-26 140222.png>)
 
-### Empty state
+| Empty state                                                                           | Filters                                                                | Add task                                                                |
+| ------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| ![Empty task list in light mode](./docs/screenshots/empty-light.png)                  | ![Filter panel with a priority filter](./docs/screenshots/filters.png) | ![Add task dialog in dark mode](./docs/screenshots/add-dialog-dark.png) |
+| ![Cross-tab synchronization showing both tabs](./docs/screenshots/cross-tab-sync.png) |
 
 ![Empty task list in light mode](<./public/Screenshot 2026-11-26 135841.png>)
 
@@ -30,6 +33,7 @@ A accessible list manager built with React, TypeScript, and Zustand. Allows user
 - **Edit items** — change their text, priority, category, or due date
 - **Task status** — pending, completed, or overdue based on the local date
 - **Automatic loading** — tasks appear in batches of 20 while scrolling. If IntersectionObserver is unavailable, all tasks are shown.
+- **Sync across tabs** — changes are synchronized between tabs in the same browser profile. Unsaved changes in a stale tab are preserved locally but not saved; the user can discard them and reload the latest data. This does not sync across devices.
 
 ## Tech Stack
 
@@ -80,8 +84,8 @@ src/
 
 ### Prerequisites
 
-- Node.js ^20.19.0 or >=22.12.0
-- npm 9+
+- Node.js >=22.12.0
+- pnpm 9+
 
 ### Installation
 
@@ -107,6 +111,22 @@ npm run test:run   # single run (CI)
 npm run test:ui    # visual UI
 ```
 
+#### End-to-end tests
+
+pnpm run screenshots
+Playwright tests run against the production build in Chromium, Firefox and WebKit, plus mobile and tablet viewports (Pixel 7, iPhone 13 and iPad). Each screen is checked in its initial state and after an action.
+
+```bash
+npx playwright install chromium firefox webkit   # first time only
+pnpm run test:e2e
+```
+
+They cover adding, editing, selecting, completing, deleting and undoing tasks, search and filters, bulk delete with hidden tasks, theme and persistence, storage warnings, and cross-tab synchronization with stale-tab conflict protection.
+
+#### Browser support
+
+The app targets the latest versions of Chrome, Firefox and Safari. Playwright's WebKit is used as a proxy for Safari. It does not replace testing on real Safari or with real screen readers.
+
 ### Formatting
 
 The `format` script formats project files using Prettier.
@@ -120,6 +140,11 @@ npm run build
 ### Continuous integration
 
 GitHub Actions runs linting, tests and a production build on every push and pull request.
+
+## Architecture
+
+See [architecture decisions](./docs/architecture.md) for the current
+structure, trade-offs and synchronization limitations.
 
 ## State Management
 
@@ -136,6 +161,12 @@ List changes save snapshots for undo. The 20 most recent snapshots are kept, inc
 Saved data is validated before loading. If it is invalid or uses an unsupported version, the app warns the user and disables saving for that session to avoid overwriting it.
 
 If saving fails, changes remain in memory and the app shows a warning. A later successful save includes those changes. Copy any unsaved tasks before refreshing or closing the page.
+
+If another tab saves a newer list while this tab has stale changes, saving
+is blocked. The warning shows the complete local task list as JSON, including
+tasks hidden by filters. Copy it to a safe place before reloading, then
+reapply any needed changes manually. The copy is not merged or restored
+automatically and does not include undo history.
 
 ## Keyboard Shortcuts
 

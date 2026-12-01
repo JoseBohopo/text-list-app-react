@@ -26,6 +26,11 @@ export interface Snapshot {
   focusedIndex: number;
 }
 
+export type TaskDraft = Pick<
+  Item,
+  "text" | "priority" | "category" | "dueDate"
+>;
+
 export interface ListStore {
   items: Item[];
   focusedIndex: number;
@@ -52,4 +57,11 @@ export interface ListStore {
   setFilters: (filters: Partial<FilterState>) => void;
   undo: () => boolean;
   getSelectedItem: () => Item | undefined;
+  removeItem: (id: number) => void;
+  combineItems: (
+    existingId: number,
+    draft: TaskDraft,
+    combined: TaskDraft,
+    expectedExisting: Item
+  ) => boolean;
 }

@@ -1,6 +1,6 @@
 import { create } from "zustand";
 
-type PersistenceStatus = "ok" | "read-error" | "write-error";
+type PersistenceStatus = "ok" | "read-error" | "write-error" | "conflict";
 
 interface PersistenceStatusStore {
   status: PersistenceStatus;

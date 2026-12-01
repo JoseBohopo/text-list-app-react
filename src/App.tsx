@@ -1,8 +1,10 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { AddItemModal } from "./components/AddItemModal/AddItemModal";
 import { Button } from "./components/ui/Button/Button";
+import { AuthPanel } from "./components/Auth/AuthPanel";
 
 import { usePersistenceStatus } from "./store/usePersistenceStatus";
+import { useListStore } from "./store/useListStore";
 
 import { Toolbar } from "./components/Toolbar/Toolbar";
 import { SearchFilter } from "./components/SearchFilter/SearchFilter";
@@ -16,6 +18,7 @@ export default function App() {
   const restoreAddFocus = useRef(false);
 
   const persistenceStatus = usePersistenceStatus((state) => state.status);
+  const items = useListStore((state) => state.items);
 
   function openAdd(trigger: HTMLButtonElement) {
     addTriggerRef.current = trigger;
@@ -31,6 +34,40 @@ export default function App() {
       : addButtonRef.current;
     target?.focus();
   }, [isAddOpen]);
+
+  function getPersistenceWarning() {
+    if (persistenceStatus === "read-error") {
+      return "Could not load saved tasks. Saving is disabled to protect existing data. Copy any new tasks before refreshing or closing this page.";
+    }
+
+    if (persistenceStatus === "write-error") {
+      return "Your changes could not be saved. Copy your tasks before refreshing or closing this page.";
+    }
+
+    return (
+      <>
+        <p>
+          Another tab saved a newer list. Changes in this tab are not saved.
+          Copy the complete list below to a safe place before reloading. You
+          will need to reapply your changes manually.
+        </p>
+        <label htmlFor="conflict-tasks">
+          Copy this tab's complete task list before reloading:
+        </label>
+        <textarea
+          className={styles.conflictTasks}
+          id="conflict-tasks"
+          value={JSON.stringify(items, null, 2)}
+          readOnly
+          rows={8}
+        />
+        <Button type="button" onClick={() => window.location.reload()}>
+          Discard local changes and reload
+        </Button>
+      </>
+    );
+  }
+
   return (
     <main className={styles.app}>
       <AddItemModal
@@ -60,11 +97,10 @@ export default function App() {
             Add item
           </Button>
         </header>
+        <AuthPanel />
         {persistenceStatus !== "ok" && (
           <div role="alert" className={styles.storageWarning}>
-            {persistenceStatus === "read-error"
-              ? "Could not load saved tasks. Saving is disabled to protect existing data. Copy any new tasks before refreshing or closing this page."
-              : "Your changes could not be saved. Copy your tasks before refreshing or closing this page."}
+            {getPersistenceWarning()}
           </div>
         )}
         <div className={styles.stickyControls}>
