@@ -150,15 +150,28 @@ test("protects simultaneous changes from two tabs", async ({ page }) => {
     window.dispatchEvent(new Event("release-test-lock"));
   });
 
-  await expect
-    .poll(async () => {
-      const alerts = await Promise.all([
-        page.getByRole("alert").isVisible(),
-        secondTab.getByRole("alert").isVisible(),
-      ]);
-      return alerts.filter(Boolean).length;
-    })
-    .toBe(1);
+  try {
+    await expect
+      .poll(async () => {
+        const alerts = await Promise.all([
+          page.getByRole("alert").isVisible(),
+          secondTab.getByRole("alert").isVisible(),
+        ]);
+        return alerts.filter(Boolean).length;
+      })
+      .toBe(1);
+  } catch (error) {
+    const tabs = await Promise.all(
+      [page, secondTab].map(async (tab) => ({
+        tasks: await tab.getByRole("listitem").allTextContents(),
+        alerts: await tab.getByRole("alert").allTextContents(),
+        stored: await tab.evaluate(() => localStorage.getItem("listStore")),
+      }))
+    );
+
+    console.log("State after conflict check failed:", tabs);
+    throw error;
+  }
 
   const firstHasConflict = await page.getByRole("alert").isVisible();
   const conflictedTab = firstHasConflict ? page : secondTab;
