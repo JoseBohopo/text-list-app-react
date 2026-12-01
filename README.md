@@ -4,18 +4,14 @@
 
 A accessible list manager built with React, TypeScript, and Zustand. Allows users to manage a list of text items with full keyboard navigation, undo history, and accessible UI patterns.
 
-![Task list with priorities, categories and filters](<./public/Screenshot 2026-11-26 140222.png>)
+![Task list in dark mode](./docs/screenshots/list-dark.png)
 
 | Empty state                                                                           | Filters                                                                | Add task                                                                |
 | ------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- | ----------------------------------------------------------------------- |
 | ![Empty task list in light mode](./docs/screenshots/empty-light.png)                  | ![Filter panel with a priority filter](./docs/screenshots/filters.png) | ![Add task dialog in dark mode](./docs/screenshots/add-dialog-dark.png) |
 | ![Cross-tab synchronization showing both tabs](./docs/screenshots/cross-tab-sync.png) |
 
-![Empty task list in light mode](<./public/Screenshot 2026-11-26 135841.png>)
-
-### Add task
-
-![Add task dialog in dark mode](<./public/Screenshot 2026-11-26 135858.png>)
+<img src="./docs/screenshots/mobile.png" alt="Task list on a mobile screen" width="260">
 
 ## Features
 
@@ -43,6 +39,7 @@ A accessible list manager built with React, TypeScript, and Zustand. Allows user
 - [Vite](https://vitejs.dev/) — build tool and dev server
 - [Vitest](https://vitest.dev/) — unit and component testing
 - [Testing Library](https://testing-library.com/) — component testing utilities
+- [Playwright](https://playwright.dev/) — cross-browser end-to-end testing
 - CSS Modules — scoped styles
 
 ## Project Structure
@@ -92,13 +89,13 @@ src/
 ```bash
 git clone https://github.com/JoseBohopo/text-list-app-react.git
 cd text-list-app-react
-npm install
+pnpm install
 ```
 
 ### Development
 
 ```bash
-npm run dev
+pnpm run dev
 ```
 
 Opens the app at `http://localhost:5173`.
@@ -106,9 +103,10 @@ Opens the app at `http://localhost:5173`.
 ### Testing
 
 ```bash
-npm test           # watch mode
-npm run test:run   # single run (CI)
-npm run test:ui    # visual UI
+pnpm test           # watch mode
+pnpm run test:run   # single run (CI)
+pnpm run test:ui    # visual UI
+pnpm run screenshots
 ```
 
 #### End-to-end tests
@@ -134,12 +132,12 @@ The `format` script formats project files using Prettier.
 ### Build
 
 ```bash
-npm run build
+pnpm run build
 ```
 
 ### Continuous integration
 
-GitHub Actions runs linting, tests and a production build on every push and pull request.
+GitHub Actions runs linting, unit tests, a production build and the Playwright end-to-end tests on every push and pull request.
 
 ## Architecture
 
