@@ -1,7 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { AddItemModal } from "./components/AddItemModal/AddItemModal";
 import { Button } from "./components/ui/Button/Button";
-import { AuthPanel } from "./components/Auth/AuthPanel";
 
 import { usePersistenceStatus } from "./store/usePersistenceStatus";
 import { useListStore } from "./store/useListStore";
@@ -97,7 +96,6 @@ export default function App() {
             Add item
           </Button>
         </header>
-        <AuthPanel />
         {persistenceStatus !== "ok" && (
           <div role="alert" className={styles.storageWarning}>
             {getPersistenceWarning()}
