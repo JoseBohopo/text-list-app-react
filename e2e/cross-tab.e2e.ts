@@ -134,6 +134,14 @@ test("protects simultaneous changes from two tabs", async ({ page }) => {
     addTask(secondTab, "Second change"),
   ]);
 
+  await expect(
+    page.getByRole("button", { name: "Select First change", exact: true })
+  ).toBeVisible();
+
+  await expect(
+    secondTab.getByRole("button", { name: "Select Second change", exact: true })
+  ).toBeVisible();
+
   const locks = await coordinator.evaluate(async () => {
     const { held = [], pending = [] } = await navigator.locks.query();
     const name = "text-list-app:listStore";
