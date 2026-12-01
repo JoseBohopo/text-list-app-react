@@ -134,6 +134,18 @@ test("protects simultaneous changes from two tabs", async ({ page }) => {
     addTask(secondTab, "Second change"),
   ]);
 
+  const locks = await coordinator.evaluate(async () => {
+    const { held = [], pending = [] } = await navigator.locks.query();
+    const name = "text-list-app:listStore";
+
+    return {
+      held: held.filter((lock) => lock.name === name).length,
+      pending: pending.filter((lock) => lock.name === name).length,
+    };
+  });
+
+  console.log("Locks before release:", locks);
+
   await coordinator.evaluate(() => {
     window.dispatchEvent(new Event("release-test-lock"));
   });
