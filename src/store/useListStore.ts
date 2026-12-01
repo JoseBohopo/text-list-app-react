@@ -80,7 +80,12 @@ const storage: PersistStorage<ListStore> = {
       await lockManager.request(`text-list-app:${name}`, () => {
         if (conflictDetected) return;
 
-        if (localStorage.getItem(name) !== lastKnownValue) {
+        const currentValue = localStorage.getItem(name);
+
+        console.debug(
+          `[sync-debug] matches=${currentValue === lastKnownValue} pending=${pendingWrites}`
+        );
+        if (currentValue !== lastKnownValue) {
           conflictDetected = true;
           usePersistenceStatus.getState().setStatus("conflict");
           return;

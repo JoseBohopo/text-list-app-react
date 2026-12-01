@@ -110,6 +110,19 @@ test("protects simultaneous changes from two tabs", async ({ page }) => {
 
   const secondTab = await page.context().newPage();
   const coordinator = await page.context().newPage();
+
+  page.on("console", (message) => {
+    if (message.text().startsWith("[sync-debug]")) {
+      console.log("First tab:", message.text());
+    }
+  });
+
+  secondTab.on("console", (message) => {
+    if (message.text().startsWith("[sync-debug]")) {
+      console.log("Second tab:", message.text());
+    }
+  });
+
   await secondTab.goto("/");
   await coordinator.goto("/");
 
