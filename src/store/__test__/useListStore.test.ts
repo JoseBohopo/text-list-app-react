@@ -1,8 +1,71 @@
-import { describe, it, expect, beforeEach, vi } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import { IDBFactory } from "fake-indexeddb";
+import { readList, saveList } from "../indexedDbStorage";
 import { useListStore } from "../useListStore";
 import { usePersistenceStatus } from "../usePersistenceStatus";
 
-beforeEach(() => useListStore.getState().reset());
+async function restoreSavedListAfterReset() {
+  await vi.waitFor(() => {
+    expect(usePersistenceStatus.getState().pendingWrites).toBe(0);
+    expect(usePersistenceStatus.getState().status).toBe("ok");
+  });
+
+  const saved = await readList();
+  if (!saved?.value) throw new Error("Store was not saved");
+
+  useListStore.getState().reset();
+
+  await vi.waitFor(() => {
+    expect(usePersistenceStatus.getState().pendingWrites).toBe(0);
+    expect(usePersistenceStatus.getState().status).toBe("ok");
+  });
+
+  const cleared = await readList();
+  if (!cleared) throw new Error("Store was not reset");
+
+  expect(await saveList(cleared.revision, JSON.stringify(saved.value))).toEqual(
+    {
+      status: "saved",
+      revision: cleared.revision + 1,
+    }
+  );
+
+  await useListStore.persist.rehydrate();
+  expect(usePersistenceStatus.getState().status).toBe("ok");
+}
+beforeAll(async () => {
+  vi.stubGlobal("indexedDB", new IDBFactory());
+  await useListStore.persist.rehydrate();
+  expect(usePersistenceStatus.getState().status).toBe("ok");
+});
+
+beforeEach(async () => {
+  useListStore.getState().reset();
+
+  await vi.waitFor(() => {
+    expect(usePersistenceStatus.getState().pendingWrites).toBe(0);
+    expect(usePersistenceStatus.getState().status).toBe("ok");
+  });
+});
+
+afterEach(async () => {
+  await vi.waitFor(() => {
+    expect(usePersistenceStatus.getState().pendingWrites).toBe(0);
+  });
+});
+
+afterAll(() => {
+  vi.unstubAllGlobals();
+});
 
 it("keeps timestamps as strings after rehydration and undo", async () => {
   useListStore.getState().addItem("task");
@@ -13,11 +76,31 @@ it("keeps timestamps as strings after rehydration and undo", async () => {
   expect(typeof createdAt).toBe("string");
   expect(typeof completedAt).toBe("string");
 
-  const saved = localStorage.getItem("listStore");
-  if (saved === null) throw new Error("Store was not saved");
+  await vi.waitFor(() => {
+    expect(usePersistenceStatus.getState().pendingWrites).toBe(0);
+    expect(usePersistenceStatus.getState().status).toBe("ok");
+  });
+
+  const saved = await readList();
+  if (!saved?.value) throw new Error("Store was not saved");
 
   useListStore.getState().reset();
-  localStorage.setItem("listStore", saved);
+
+  await vi.waitFor(() => {
+    expect(usePersistenceStatus.getState().pendingWrites).toBe(0);
+    expect(usePersistenceStatus.getState().status).toBe("ok");
+  });
+
+  const cleared = await readList();
+  if (!cleared) throw new Error("Store was not reset");
+
+  expect(await saveList(cleared.revision, JSON.stringify(saved.value))).toEqual(
+    {
+      status: "saved",
+      revision: cleared.revision + 1,
+    }
+  );
+
   await useListStore.persist.rehydrate();
 
   expect(useListStore.getState().items[0]).toMatchObject({
@@ -142,6 +225,153 @@ describe("removeItem", () => {
   });
 });
 
+describe("combineItems", () => {
+  it("restores both tasks separately with one undo", () => {
+    useListStore
+      .getState()
+      .addItem("Buy eggs", "high", "shopping", "2026-12-01");
+
+    const original = useListStore.getState().items[0];
+
+    useListStore.getState().combineItems(
+      original.id,
+      {
+        text: "Buy bread",
+        priority: "low",
+        category: "shopping",
+        dueDate: "2026-12-05",
+      },
+      {
+        text: "Buy bread and eggs",
+        priority: "high",
+        category: "shopping",
+        dueDate: "2026-12-03",
+      },
+      original
+    );
+
+    expect(useListStore.getState().items).toHaveLength(1);
+    expect(useListStore.getState().items[0]).toMatchObject({
+      text: "Buy bread and eggs",
+      dueDate: "2026-12-03",
+    });
+
+    expect(useListStore.getState().undo()).toBe(true);
+
+    const restored = useListStore.getState().items;
+    expect(restored).toHaveLength(2);
+    expect(restored[0]).toEqual(original);
+    expect(restored[1]).toMatchObject({
+      text: "Buy bread",
+      priority: "low",
+      category: "shopping",
+      dueDate: "2026-12-05",
+      completed: false,
+      selected: false,
+    });
+    expect(restored[1].id).not.toBe(original.id);
+  });
+
+  it("does not combine a completed task", () => {
+    useListStore.getState().addItem("Buy eggs");
+    const id = useListStore.getState().items[0].id;
+
+    useListStore.getState().completedItem(id);
+
+    const before = useListStore.getState().items;
+    const historyLength = useListStore.getState().history.length;
+
+    const original = useListStore.getState().items[0];
+
+    const applied = useListStore.getState().combineItems(
+      id,
+      { text: "Buy bread", priority: "medium", category: "shopping" },
+      {
+        text: "Buy bread and eggs",
+        priority: "medium",
+        category: "shopping",
+        dueDate: "2026-12-05",
+      },
+      original
+    );
+
+    expect(applied).toBe(false);
+    expect(useListStore.getState().items).toEqual(before);
+    expect(useListStore.getState().history).toHaveLength(historyLength);
+  });
+
+  it("restores both tasks after rehydration and undo", async () => {
+    useListStore.getState().addItem("Buy eggs");
+    const original = useListStore.getState().items[0];
+
+    useListStore.getState().combineItems(
+      original.id,
+      { text: "Buy bread", priority: "low", category: "shopping" },
+      {
+        text: "Buy bread and eggs",
+        priority: "high",
+        category: "shopping",
+        dueDate: "2026-12-03",
+      },
+      original
+    );
+
+    await restoreSavedListAfterReset();
+
+    expect(useListStore.getState().undo()).toBe(true);
+    expect(useListStore.getState().items.map((item) => item.text)).toEqual([
+      "Buy eggs",
+      "Buy bread",
+    ]);
+  });
+
+  it("uses the chosen priority and category", () => {
+    useListStore.getState().addItem("Buy eggs", "high", "work");
+    const original = useListStore.getState().items[0];
+
+    useListStore.getState().combineItems(
+      original.id,
+      { text: "Buy bread", priority: "low", category: "shopping" },
+      {
+        text: "Buy bread and eggs",
+        priority: "low",
+        category: "work",
+      },
+      original
+    );
+
+    expect(useListStore.getState().items[0]).toMatchObject({
+      text: "Buy bread and eggs",
+      priority: "low",
+      category: "work",
+    });
+  });
+
+  it("does not combine if the existing task changed during review", () => {
+    useListStore.getState().addItem("Buy eggs", "high", "shopping");
+    const original = useListStore.getState().items[0];
+
+    useListStore.getState().updateItem(original.id, {
+      text: "Buy organic eggs",
+    });
+
+    const before = useListStore.getState();
+
+    const applied = useListStore
+      .getState()
+      .combineItems(
+        original.id,
+        { text: "Buy bread", priority: "low", category: "shopping" },
+        { text: "Buy bread and eggs", priority: "high", category: "shopping" },
+        original
+      );
+
+    expect(applied).toBe(false);
+    expect(useListStore.getState().items).toEqual(before.items);
+    expect(useListStore.getState().history).toHaveLength(before.history.length);
+  });
+});
+
 describe("removeSelected — focusedIndex", () => {
   it("sets focusedIndex to -1 when list is empty after removal", () => {
     useListStore.getState().addItem("a");
@@ -232,13 +462,23 @@ describe("undo", () => {
       focusedIndex: 0,
     }));
 
-    localStorage.setItem(
-      "listStore",
-      JSON.stringify({
-        state: { items, filters, focusedIndex: 0, history },
-        version: 0,
-      })
-    );
+    await vi.waitFor(() => {
+      expect(usePersistenceStatus.getState().pendingWrites).toBe(0);
+      expect(usePersistenceStatus.getState().status).toBe("ok");
+    });
+
+    const current = await readList();
+    if (!current) throw new Error("Store was not saved");
+
+    expect(
+      await saveList(
+        current.revision,
+        JSON.stringify({
+          state: { items, filters, focusedIndex: 0, history },
+          version: 0,
+        })
+      )
+    ).toEqual({ status: "saved", revision: current.revision + 1 });
 
     await useListStore.persist.rehydrate();
 
@@ -249,34 +489,44 @@ describe("undo", () => {
     expect(restored.history[19].items[0].text).toBe("Snapshot 25");
   });
 
-  it("keeps changes in memory when saving fails and saves them on recovery", () => {
-    const savedBefore = localStorage.getItem("listStore");
-    const setItem = vi
-      .spyOn(Storage.prototype, "setItem")
-      .mockImplementationOnce(() => {
-        throw new DOMException("Storage full", "QuotaExceededError");
-      });
+  it("keeps changes in memory when saving fails and saves them on recovery", async () => {
+    const savedBefore = await readList();
+
+    const open = vi.spyOn(indexedDB, "open").mockImplementationOnce(() => {
+      throw new DOMException("Storage full", "QuotaExceededError");
+    });
 
     try {
       useListStore.getState().addItem("First task");
 
+      await vi.waitFor(() => {
+        expect(usePersistenceStatus.getState().pendingWrites).toBe(0);
+        expect(usePersistenceStatus.getState().status).toBe("write-error");
+      });
+
       expect(useListStore.getState().items[0].text).toBe("First task");
-      expect(usePersistenceStatus.getState().status).toBe("write-error");
-      expect(localStorage.getItem("listStore")).toBe(savedBefore);
+      expect(open).toHaveBeenCalledOnce();
+      open.mockRestore();
+
+      expect(await readList()).toEqual(savedBefore);
 
       useListStore.getState().addItem("Second task");
 
-      expect(usePersistenceStatus.getState().status).toBe("ok");
-      const savedAfter = localStorage.getItem("listStore");
-      if (savedAfter === null) throw new Error("Store was not saved");
+      await vi.waitFor(() => {
+        expect(usePersistenceStatus.getState().pendingWrites).toBe(0);
+        expect(usePersistenceStatus.getState().status).toBe("ok");
+      });
 
-      expect(JSON.parse(savedAfter)).toMatchObject({
-        state: {
-          items: [{ text: "First task" }, { text: "Second task" }],
+      expect(await readList()).toMatchObject({
+        value: {
+          state: {
+            items: [{ text: "First task" }, { text: "Second task" }],
+            history: [{ items: [] }, { items: [{ text: "First task" }] }],
+          },
         },
       });
     } finally {
-      setItem.mockRestore();
+      open.mockRestore();
     }
   });
 });

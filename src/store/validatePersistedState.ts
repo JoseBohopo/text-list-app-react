@@ -1,4 +1,9 @@
-import type { Item } from "./types/useListStore.types";
+import type { Item, ListStore } from "./types/useListStore.types";
+
+export type PersistedList = {
+  state: Pick<ListStore, "items" | "focusedIndex" | "history" | "filters">;
+  version?: number;
+};
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -70,7 +75,7 @@ function isFilters(value: unknown): boolean {
   );
 }
 
-export function isValidPersistedState(value: unknown): boolean {
+export function isValidPersistedState(value: unknown): value is PersistedList {
   if (!isRecord(value) || !isRecord(value.state)) return false;
   if (value.version !== undefined && value.version !== 0) return false;
 

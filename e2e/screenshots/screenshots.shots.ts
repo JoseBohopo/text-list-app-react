@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { addTask, seedStoredList } from "../helpers";
 
 const OUTPUT = "docs/screenshots";
 
@@ -60,9 +61,9 @@ function buildSavedState() {
 }
 
 async function seed(page: Page) {
-  await page.addInitScript((saved) => {
-    localStorage.setItem("listStore", saved);
-  }, buildSavedState());
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "No items yet" })).toBeVisible();
+  await seedStoredList(page, buildSavedState());
 }
 
 async function shoot(page: Page, name: string) {
@@ -96,6 +97,58 @@ test.describe("light theme", () => {
       .selectOption("work");
     await expect(page.getByRole("group", { name: "Filters" })).toBeVisible();
     await shoot(page, "filters");
+  });
+
+  test("cross-tab sync", async ({ page }) => {
+    await page.goto("/");
+
+    const secondTab = await page.context().newPage();
+    await secondTab.goto("/");
+
+    await expect(
+      secondTab.getByRole("heading", { name: "No items yet" })
+    ).toBeVisible();
+
+    await addTask(page, "Shared task");
+
+    await expect(
+      secondTab.getByRole("button", {
+        name: "Select Shared task",
+        exact: true,
+      })
+    ).toBeVisible();
+
+    await expect(
+      page.getByRole("button", { name: "Select Shared task", exact: true })
+    ).toBeVisible();
+
+    const firstView = await page.screenshot({ animations: "disabled" });
+    const secondView = await secondTab.screenshot({ animations: "disabled" });
+    const evidence = await page.context().newPage();
+
+    await evidence.setContent(`
+  <style>
+    body { font: 16px system-ui; margin: 24px; }
+    main { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+    figure { margin: 0; }
+    figcaption { font-weight: 600; margin-bottom: 8px; }
+    img { display: block; width: 100%; }
+  </style>
+  <main>
+    <figure>
+      <figcaption>Pestaña 1</figcaption>
+      <img alt="Lista en la primera pestaña"
+        src="data:image/png;base64,${firstView.toString("base64")}">
+    </figure>
+    <figure>
+      <figcaption>Pestaña 2</figcaption>
+      <img alt="Lista sincronizada en la segunda pestaña"
+        src="data:image/png;base64,${secondView.toString("base64")}">
+    </figure>
+  </main>
+`);
+
+    await shoot(evidence, "cross-tab-sync");
   });
 });
 

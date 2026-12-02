@@ -1,6 +1,10 @@
 import { create } from "zustand";
-import { createJSONStorage, devtools, persist } from "zustand/middleware";
+import { devtools, persist } from "zustand/middleware";
 import type { PersistStorage } from "zustand/middleware";
+import { createIndexedDbPersistence } from "./indexedDbPersistence";
+import { openListSync } from "./listSync";
+import type { SaveResult } from "./indexedDbStorage";
+import type { PersistedList } from "./validatePersistedState";
 import { usePersistenceStatus } from "./usePersistenceStatus";
 import { isValidPersistedState } from "./validatePersistedState";
 import type { Item, ListStore } from "./types/useListStore.types";
@@ -14,58 +18,120 @@ const snapshot = (s: { items: ListStore["items"]; focusedIndex: number }) => ({
 
 const HISTORY_LIMIT = 20;
 
+const STORAGE_NAME = "listStore";
+
 let readFailed = false;
+let conflictDetected = false;
+let syncFailed = false;
+let pendingWrites = 0;
+let refreshPending = false;
+let refreshInProgress = false;
 
-const jsonStorage = createJSONStorage<ListStore>(
-  () => ({
-    getItem: (name) => {
-      const saved = localStorage.getItem(name);
-      if (saved === null) return null;
+const indexedDb = createIndexedDbPersistence();
+let syncChannel: ReturnType<typeof openListSync> | undefined;
 
-      const parsed: unknown = JSON.parse(saved);
-
-      if (!isValidPersistedState(parsed)) {
-        throw new Error("Invalid saved task data");
-      }
-
-      return saved;
-    },
-    setItem: (name, value) => localStorage.setItem(name, value),
-    removeItem: (name) => localStorage.removeItem(name),
-  }),
-  {
-    reviver: (key, value) =>
-      key === "history" && Array.isArray(value)
-        ? value.slice(-HISTORY_LIMIT)
-        : value,
-  }
-);
-
-if (!jsonStorage) {
-  throw new Error("Could not initialize task storage");
+function warnBeforeUnload(event: BeforeUnloadEvent) {
+  event.preventDefault();
+  event.returnValue = "";
 }
 
-const storage: PersistStorage<ListStore> = {
-  getItem: (name) => {
-    try {
-      return jsonStorage.getItem(name);
-    } catch (error) {
-      readFailed = true;
-      usePersistenceStatus.getState().setStatus("read-error");
-      throw error;
-    }
-  },
-  setItem: (name, value) => {
-    if (readFailed) return;
+function failSync(error: unknown) {
+  syncFailed = true;
+  console.error("Could not synchronize tabs.", error);
 
-    try {
-      jsonStorage.setItem(name, value);
+  if (!readFailed && !conflictDetected) {
+    usePersistenceStatus.getState().setStatus("sync-error");
+  }
+}
+
+function requestRefresh() {
+  refreshPending = true;
+  flushRefresh();
+}
+
+function flushRefresh() {
+  if (
+    !refreshPending ||
+    refreshInProgress ||
+    pendingWrites > 0 ||
+    readFailed ||
+    conflictDetected ||
+    syncFailed ||
+    usePersistenceStatus.getState().status !== "ok" ||
+    !useListStore.persist.hasHydrated()
+  ) {
+    return;
+  }
+
+  refreshPending = false;
+  refreshInProgress = true;
+  void refreshFromStorage();
+}
+
+async function refreshFromStorage() {
+  try {
+    await useListStore.persist.rehydrate();
+  } catch (error) {
+    readFailed = true;
+    usePersistenceStatus.getState().setStatus("read-error");
+    console.error("Could not synchronize tasks.", error);
+  } finally {
+    refreshInProgress = false;
+    flushRefresh();
+  }
+}
+
+async function runWrite(operation: () => Promise<SaveResult>) {
+  if (readFailed || conflictDetected || syncFailed) return;
+
+  pendingWrites += 1;
+
+  if (pendingWrites === 1 && typeof window !== "undefined") {
+    window.addEventListener("beforeunload", warnBeforeUnload);
+  }
+  usePersistenceStatus.getState().setPendingWrites(pendingWrites);
+
+  try {
+    const result = await operation();
+
+    if (result.status === "conflict") {
+      conflictDetected = true;
+      usePersistenceStatus.getState().setStatus("conflict");
+      return;
+    }
+
+    if (!readFailed && !conflictDetected && !syncFailed) {
       usePersistenceStatus.getState().setStatus("ok");
-    } catch {
+    }
+
+    if (syncChannel && !syncFailed) {
+      try {
+        syncChannel.notify();
+      } catch (error) {
+        failSync(error);
+      }
+    }
+  } catch (error) {
+    if (!readFailed && !conflictDetected && !syncFailed) {
       usePersistenceStatus.getState().setStatus("write-error");
     }
-  },
-  removeItem: (name) => jsonStorage.removeItem(name),
+    console.error("Could not save task data.", error);
+  } finally {
+    pendingWrites -= 1;
+
+    if (pendingWrites === 0 && typeof window !== "undefined") {
+      window.removeEventListener("beforeunload", warnBeforeUnload);
+    }
+    usePersistenceStatus.getState().setPendingWrites(pendingWrites);
+    flushRefresh();
+  }
+}
+
+const storage: PersistStorage<PersistedList["state"]> = {
+  getItem: (name) => indexedDb.storage.getItem(name),
+  setItem: (name, value) =>
+    runWrite(() => indexedDb.storage.setItem(name, value)),
+  removeItem: (name) => runWrite(() => indexedDb.storage.removeItem(name)),
 };
 
 const pushHistory = (
@@ -84,6 +150,27 @@ function toggleCompletion(item: Item): Item {
     completed: !item.completed,
     completedAt: item.completed ? undefined : new Date().toISOString(),
   };
+}
+
+function allocateNextId(items: Item[]): number {
+  const highestId = items.reduce((max, item) => Math.max(max, item.id), 0);
+  nextId = Math.max(nextId, highestId + 1);
+  return nextId++;
+}
+
+function isSameItem(a: Item, b: Item): boolean {
+  return (
+    a.id === b.id &&
+    a.text === b.text &&
+    a.selected === b.selected &&
+    a.priority === b.priority &&
+    a.category === b.category &&
+    a.dueDate === b.dueDate &&
+    a.completed === b.completed &&
+    a.createdAt === b.createdAt &&
+    a.completedAt === b.completedAt &&
+    a.timeEstimate === b.timeEstimate
+  );
 }
 
 export const useListStore = create<ListStore>()(
@@ -145,6 +232,60 @@ export const useListStore = create<ListStore>()(
             false,
             "addItem"
           ),
+
+        combineItems: (existingId, draft, combined, expectedExisting) => {
+          let applied = false;
+
+          set(
+            (s) => {
+              const existing = s.items.find((item) => item.id === existingId);
+              if (
+                !existing ||
+                existing.completed ||
+                !isSameItem(existing, expectedExisting)
+              ) {
+                return s;
+              }
+              if (!existing || existing.completed) return s;
+
+              const createdAt = new Date().toISOString();
+              const draftItem: Item = {
+                ...draft,
+                id: allocateNextId(s.items),
+                selected: false,
+                completed: false,
+                createdAt,
+              };
+
+              const combinedItem: Item = {
+                ...existing,
+                ...combined,
+                dueDate: combined.dueDate,
+                id: allocateNextId(s.items),
+                selected: false,
+                completed: false,
+                completedAt: undefined,
+                createdAt,
+              };
+
+              applied = true;
+
+              return {
+                history: pushHistory({
+                  ...s,
+                  items: [...s.items, draftItem],
+                }),
+                items: s.items.map((item) =>
+                  item.id === existingId ? combinedItem : item
+                ),
+              };
+            },
+            false,
+            "combineItems"
+          );
+
+          return applied;
+        },
 
         toggleItem: (id) =>
           set(
@@ -304,10 +445,71 @@ export const useListStore = create<ListStore>()(
         getSelectedItem: () => get().items.find((item) => item.selected),
       }),
       {
-        name: "listStore",
+        name: STORAGE_NAME,
         storage,
+        skipHydration: true,
+        onRehydrateStorage: () => (_state, error: unknown) => {
+          if (error !== undefined) {
+            indexedDb.discardRead();
+            readFailed = true;
+            usePersistenceStatus.getState().setStatus("read-error");
+            console.error("Could not load task data.", error);
+          }
+
+          queueMicrotask(flushRefresh);
+        },
+        partialize: (state) => ({
+          items: state.items,
+          focusedIndex: state.focusedIndex,
+          history: state.history,
+          filters: state.filters,
+        }),
+        merge: (persistedState, currentState) => {
+          if (!indexedDb.adoptRead()) {
+            refreshPending = true;
+            return currentState;
+          }
+
+          if (persistedState === undefined) {
+            return {
+              ...currentState,
+              items: [],
+              focusedIndex: 0,
+              history: [],
+              filters: { search: "", showCompleted: true },
+            };
+          }
+
+          const persisted: unknown = { state: persistedState };
+
+          if (!isValidPersistedState(persisted)) {
+            throw new Error("Invalid saved task data");
+          }
+
+          return {
+            ...currentState,
+            ...persisted.state,
+            history: persisted.state.history.slice(-HISTORY_LIMIT),
+          };
+        },
       }
     ),
     { name: "ListStore" }
   )
 );
+
+if (typeof window !== "undefined") {
+  try {
+    syncChannel = openListSync(requestRefresh, failSync);
+  } catch (error) {
+    failSync(error);
+  }
+
+  window.addEventListener("focus", requestRefresh);
+
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") {
+      requestRefresh();
+    }
+  });
+}

@@ -16,6 +16,7 @@
     "screenshots": "playwright test --config=playwright.screenshots.config.ts"
   },
   "dependencies": {
+    "@supabase/supabase-js": "^2.98.0",
     "react": "^19.2.4",
     "react-dom": "^19.2.4",
     "zustand": "^5.0.12"
@@ -33,6 +34,7 @@
     "eslint": "^9.39.4",
     "eslint-plugin-react-hooks": "^7.0.1",
     "eslint-plugin-react-refresh": "^0.5.2",
+    "fake-indexeddb": "^6.2.8",
     "globals": "^17.4.0",
     "jsdom": "^29.0.1",
     "prettier": "^3.10.1",

@@ -48,11 +48,24 @@
 }
 
 .storageWarning {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
   padding: 1rem;
   color: var(--text);
   background: var(--bg-secondary);
   border: 2px solid #ef4444;
   border-radius: 0.5rem;
+}
+
+.conflictTasks {
+  width: 100%;
+  padding: 0.75rem;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  resize: vertical;
 }
 
 .stickyControls {
@@ -66,6 +79,11 @@
   background: var(--bg);
 }
 
+.savingStatus {
+  min-height: 1.5rem;
+  line-height: 1.5rem;
+}
+
 @media (max-width: 768px) {
   .app {
     padding: 2rem 1rem calc(8rem + env(safe-area-inset-bottom, 0px));
@@ -76,7 +94,7 @@
   }
 
   .container h1 {
-    font-size: 2.5rem;
+    font-size: 2rem;
   }
 
   .container p {
