@@ -1,8 +1,71 @@
-import { describe, it, expect, beforeEach, vi } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import { IDBFactory } from "fake-indexeddb";
+import { readList, saveList } from "../indexedDbStorage";
 import { useListStore } from "../useListStore";
 import { usePersistenceStatus } from "../usePersistenceStatus";
 
-beforeEach(() => useListStore.getState().reset());
+async function restoreSavedListAfterReset() {
+  await vi.waitFor(() => {
+    expect(usePersistenceStatus.getState().pendingWrites).toBe(0);
+    expect(usePersistenceStatus.getState().status).toBe("ok");
+  });
+
+  const saved = await readList();
+  if (!saved?.value) throw new Error("Store was not saved");
+
+  useListStore.getState().reset();
+
+  await vi.waitFor(() => {
+    expect(usePersistenceStatus.getState().pendingWrites).toBe(0);
+    expect(usePersistenceStatus.getState().status).toBe("ok");
+  });
+
+  const cleared = await readList();
+  if (!cleared) throw new Error("Store was not reset");
+
+  expect(await saveList(cleared.revision, JSON.stringify(saved.value))).toEqual(
+    {
+      status: "saved",
+      revision: cleared.revision + 1,
+    }
+  );
+
+  await useListStore.persist.rehydrate();
+  expect(usePersistenceStatus.getState().status).toBe("ok");
+}
+beforeAll(async () => {
+  vi.stubGlobal("indexedDB", new IDBFactory());
+  await useListStore.persist.rehydrate();
+  expect(usePersistenceStatus.getState().status).toBe("ok");
+});
+
+beforeEach(async () => {
+  useListStore.getState().reset();
+
+  await vi.waitFor(() => {
+    expect(usePersistenceStatus.getState().pendingWrites).toBe(0);
+    expect(usePersistenceStatus.getState().status).toBe("ok");
+  });
+});
+
+afterEach(async () => {
+  await vi.waitFor(() => {
+    expect(usePersistenceStatus.getState().pendingWrites).toBe(0);
+  });
+});
+
+afterAll(() => {
+  vi.unstubAllGlobals();
+});
 
 it("keeps timestamps as strings after rehydration and undo", async () => {
   useListStore.getState().addItem("task");
@@ -13,11 +76,31 @@ it("keeps timestamps as strings after rehydration and undo", async () => {
   expect(typeof createdAt).toBe("string");
   expect(typeof completedAt).toBe("string");
 
-  const saved = localStorage.getItem("listStore");
-  if (saved === null) throw new Error("Store was not saved");
+  await vi.waitFor(() => {
+    expect(usePersistenceStatus.getState().pendingWrites).toBe(0);
+    expect(usePersistenceStatus.getState().status).toBe("ok");
+  });
+
+  const saved = await readList();
+  if (!saved?.value) throw new Error("Store was not saved");
 
   useListStore.getState().reset();
-  localStorage.setItem("listStore", saved);
+
+  await vi.waitFor(() => {
+    expect(usePersistenceStatus.getState().pendingWrites).toBe(0);
+    expect(usePersistenceStatus.getState().status).toBe("ok");
+  });
+
+  const cleared = await readList();
+  if (!cleared) throw new Error("Store was not reset");
+
+  expect(await saveList(cleared.revision, JSON.stringify(saved.value))).toEqual(
+    {
+      status: "saved",
+      revision: cleared.revision + 1,
+    }
+  );
+
   await useListStore.persist.rehydrate();
 
   expect(useListStore.getState().items[0]).toMatchObject({
@@ -233,12 +316,7 @@ describe("combineItems", () => {
       original
     );
 
-    const saved = localStorage.getItem("listStore");
-    if (saved === null) throw new Error("Store was not saved");
-
-    useListStore.getState().reset();
-    localStorage.setItem("listStore", saved);
-    await useListStore.persist.rehydrate();
+    await restoreSavedListAfterReset();
 
     expect(useListStore.getState().undo()).toBe(true);
     expect(useListStore.getState().items.map((item) => item.text)).toEqual([
@@ -384,13 +462,23 @@ describe("undo", () => {
       focusedIndex: 0,
     }));
 
-    localStorage.setItem(
-      "listStore",
-      JSON.stringify({
-        state: { items, filters, focusedIndex: 0, history },
-        version: 0,
-      })
-    );
+    await vi.waitFor(() => {
+      expect(usePersistenceStatus.getState().pendingWrites).toBe(0);
+      expect(usePersistenceStatus.getState().status).toBe("ok");
+    });
+
+    const current = await readList();
+    if (!current) throw new Error("Store was not saved");
+
+    expect(
+      await saveList(
+        current.revision,
+        JSON.stringify({
+          state: { items, filters, focusedIndex: 0, history },
+          version: 0,
+        })
+      )
+    ).toEqual({ status: "saved", revision: current.revision + 1 });
 
     await useListStore.persist.rehydrate();
 
@@ -401,35 +489,44 @@ describe("undo", () => {
     expect(restored.history[19].items[0].text).toBe("Snapshot 25");
   });
 
-  it("keeps changes in memory when saving fails and saves them on recovery", () => {
-    const savedBefore = localStorage.getItem("listStore");
-    const setItem = vi
-      .spyOn(Storage.prototype, "setItem")
-      .mockImplementationOnce(() => {
-        throw new DOMException("Storage full", "QuotaExceededError");
-      });
+  it("keeps changes in memory when saving fails and saves them on recovery", async () => {
+    const savedBefore = await readList();
+
+    const open = vi.spyOn(indexedDB, "open").mockImplementationOnce(() => {
+      throw new DOMException("Storage full", "QuotaExceededError");
+    });
 
     try {
       useListStore.getState().addItem("First task");
 
+      await vi.waitFor(() => {
+        expect(usePersistenceStatus.getState().pendingWrites).toBe(0);
+        expect(usePersistenceStatus.getState().status).toBe("write-error");
+      });
+
       expect(useListStore.getState().items[0].text).toBe("First task");
-      expect(usePersistenceStatus.getState().status).toBe("write-error");
-      expect(localStorage.getItem("listStore")).toBe(savedBefore);
+      expect(open).toHaveBeenCalledOnce();
+      open.mockRestore();
+
+      expect(await readList()).toEqual(savedBefore);
 
       useListStore.getState().addItem("Second task");
 
-      expect(usePersistenceStatus.getState().status).toBe("ok");
-      const savedAfter = localStorage.getItem("listStore");
-      if (savedAfter === null) throw new Error("Store was not saved");
+      await vi.waitFor(() => {
+        expect(usePersistenceStatus.getState().pendingWrites).toBe(0);
+        expect(usePersistenceStatus.getState().status).toBe("ok");
+      });
 
-      expect(JSON.parse(savedAfter)).toMatchObject({
-        state: {
-          items: [{ text: "First task" }, { text: "Second task" }],
-          history: [{ items: [] }, { items: [{ text: "First task" }] }],
+      expect(await readList()).toMatchObject({
+        value: {
+          state: {
+            items: [{ text: "First task" }, { text: "Second task" }],
+            history: [{ items: [] }, { items: [{ text: "First task" }] }],
+          },
         },
       });
     } finally {
-      setItem.mockRestore();
+      open.mockRestore();
     }
   });
 });

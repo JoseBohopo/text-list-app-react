@@ -25,11 +25,11 @@ A accessible list manager built with React, TypeScript, and Zustand. Allows user
 - **Portal-based modal** — rendered at the document body level to avoid stacking context issues
 - **Organize tasks** by priority, category, and due date
 - **Search and filter** by text, category, priority, and completion status. The filter panel closes when clicking outside or pressing Escape.
-- **Persist tasks and filters** in browser local storage
+- **Persist tasks, filters and undo history** in browser IndexedDB
 - **Edit items** — change their text, priority, category, or due date
 - **Task status** — pending, completed, or overdue based on the local date
 - **Automatic loading** — tasks appear in batches of 20 while scrolling. If IntersectionObserver is unavailable, all tasks are shown.
-- **Sync across tabs** — changes are synchronized between tabs in the same browser profile. Unsaved changes in a stale tab are preserved locally but not saved; the user can discard them and reload the latest data. This does not sync across devices.
+- **Sync across tabs** — changes are synchronized between tabs in the same browser profile. Unsaved changes in a stale tab are preserved in that tab's memory but not saved; the user can discard them and reload the latest data. This does not sync across devices.
 
 ## Tech Stack
 
@@ -156,9 +156,20 @@ The list and its filters use a Zustand store. A separate, non-persisted store tr
 
 List changes save snapshots for undo. The 20 most recent snapshots are kept, including after a reload. Older saved histories are trimmed in memory and saved on the next successful write.
 
+Task data uses IndexedDB. Previous localStorage data is not imported
+automatically or deleted. Before switching versions, close tabs running
+the old version.
+
 Saved data is validated before loading. If it is invalid or uses an unsupported version, the app warns the user and disables saving for that session to avoid overwriting it.
 
 If saving fails, changes remain in memory and the app shows a warning. A later successful save includes those changes. Copy any unsaved tasks before refreshing or closing the page.
+
+While a save is pending, the app shows a saving indicator and requests a
+browser warning before leaving. The warning is not guaranteed, particularly
+on mobile devices or forced closures.
+
+If tab synchronization fails, saving is disabled and the app shows a warning.
+Copy unsaved tasks before reloading.
 
 If another tab saves a newer list while this tab has stale changes, saving
 is blocked. The warning shows the complete local task list as JSON, including

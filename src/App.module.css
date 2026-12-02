@@ -79,6 +79,11 @@
   background: var(--bg);
 }
 
+.savingStatus {
+  min-height: 1.5rem;
+  line-height: 1.5rem;
+}
+
 @media (max-width: 768px) {
   .app {
     padding: 2rem 1rem calc(8rem + env(safe-area-inset-bottom, 0px));

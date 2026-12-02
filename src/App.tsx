@@ -17,6 +17,7 @@ export default function App() {
   const restoreAddFocus = useRef(false);
 
   const persistenceStatus = usePersistenceStatus((state) => state.status);
+  const pendingWrites = usePersistenceStatus((state) => state.pendingWrites);
   const items = useListStore((state) => state.items);
 
   function openAdd(trigger: HTMLButtonElement) {
@@ -41,6 +42,10 @@ export default function App() {
 
     if (persistenceStatus === "write-error") {
       return "Your changes could not be saved. Copy your tasks before refreshing or closing this page.";
+    }
+
+    if (persistenceStatus === "sync-error") {
+      return "Could not synchronize tabs. Saving is disabled. Copy any unsaved tasks before refreshing or closing this page.";
     }
 
     return (
@@ -96,6 +101,11 @@ export default function App() {
             Add item
           </Button>
         </header>
+        <output className={styles.savingStatus}>
+          {pendingWrites > 0 && persistenceStatus === "ok"
+            ? "Saving changes..."
+            : ""}
+        </output>
         {persistenceStatus !== "ok" && (
           <div role="alert" className={styles.storageWarning}>
             {getPersistenceWarning()}

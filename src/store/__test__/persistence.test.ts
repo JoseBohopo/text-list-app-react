@@ -1,26 +1,35 @@
 import { expect, it, vi } from "vitest";
+import { IDBFactory } from "fake-indexeddb";
 
 it("protects saved data when reading fails", async () => {
   vi.resetModules();
+  vi.stubGlobal("indexedDB", new IDBFactory());
 
-  const previous = localStorage.getItem("listStore");
-  const saved = JSON.stringify({
-    state: { items: [] },
-    version: 0,
-  });
-  localStorage.setItem("listStore", saved);
+  try {
+    const { saveList, readList } = await import("../indexedDbStorage");
+    const saved = {
+      state: {
+        items: [],
+        focusedIndex: 0,
+        history: [],
+        filters: { search: "", showCompleted: true },
+      },
+      version: 0,
+    };
 
-  const getItem = vi
-    .spyOn(Storage.prototype, "getItem")
-    .mockImplementationOnce(() => {
+    await saveList(null, JSON.stringify(saved));
+
+    const open = vi.spyOn(indexedDB, "open").mockImplementationOnce(() => {
       throw new Error("Storage unavailable");
     });
 
-  try {
     const { useListStore } = await import("../useListStore");
     const { usePersistenceStatus } = await import("../usePersistenceStatus");
 
-    getItem.mockRestore();
+    await useListStore.persist.rehydrate();
+
+    expect(open).toHaveBeenCalledOnce();
+    open.mockRestore();
 
     expect(usePersistenceStatus.getState().status).toBe("read-error");
 
@@ -28,14 +37,10 @@ it("protects saved data when reading fails", async () => {
 
     expect(useListStore.getState().items[0].text).toBe("New task");
     expect(usePersistenceStatus.getState().status).toBe("read-error");
-    expect(localStorage.getItem("listStore")).toBe(saved);
+    expect(await readList()).toEqual({ revision: 1, value: saved });
   } finally {
-    getItem.mockRestore();
-    if (previous === null) {
-      localStorage.removeItem("listStore");
-    } else {
-      localStorage.setItem("listStore", previous);
-    }
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
     vi.resetModules();
   }
 });
@@ -118,63 +123,99 @@ it.each([
   },
 ])("protects saved data when $description", async ({ saved }) => {
   vi.resetModules();
-
-  const previous = localStorage.getItem("listStore");
-  localStorage.setItem("listStore", saved);
+  vi.stubGlobal("indexedDB", new IDBFactory());
 
   try {
+    const { saveList, readList, openListDatabase, LIST_KEY, LIST_STORE } =
+      await import("../indexedDbStorage");
+
+    expect(await saveList(null, saved)).toEqual({
+      status: "saved",
+      revision: 1,
+    });
+
+    if (saved === "{") {
+      await expect(readList()).rejects.toBeInstanceOf(SyntaxError);
+    } else {
+      await expect(readList()).rejects.toThrow("Invalid saved task data");
+    }
+
     const { useListStore } = await import("../useListStore");
     const { usePersistenceStatus } = await import("../usePersistenceStatus");
+
+    await useListStore.persist.rehydrate();
 
     expect(usePersistenceStatus.getState().status).toBe("read-error");
     expect(useListStore.getState().items).toEqual([]);
 
     useListStore.getState().addItem("New task");
 
-    expect(localStorage.getItem("listStore")).toBe(saved);
-  } finally {
-    if (previous === null) {
-      localStorage.removeItem("listStore");
-    } else {
-      localStorage.setItem("listStore", previous);
+    const database = await openListDatabase();
+
+    try {
+      const record = await new Promise<unknown>((resolve, reject) => {
+        const transaction = database.transaction(LIST_STORE, "readonly");
+        const request: IDBRequest<unknown> = transaction
+          .objectStore(LIST_STORE)
+          .get(LIST_KEY);
+
+        let result: unknown;
+
+        request.onsuccess = () => {
+          result = request.result;
+        };
+        transaction.oncomplete = () => resolve(result);
+        transaction.onabort = () => {
+          reject(transaction.error ?? new Error("Task read aborted"));
+        };
+      });
+
+      expect(record).toEqual({ revision: 1, value: saved });
+    } finally {
+      database.close();
     }
+  } finally {
+    vi.unstubAllGlobals();
     vi.resetModules();
   }
 });
 
 it("loads valid saved tasks and allows further changes", async () => {
   vi.resetModules();
-
-  const previous = localStorage.getItem("listStore");
-  localStorage.setItem(
-    "listStore",
-    JSON.stringify({ state: validState, version: 0 })
-  );
+  vi.stubGlobal("indexedDB", new IDBFactory());
 
   try {
+    const { saveList, readList } = await import("../indexedDbStorage");
+
+    expect(
+      await saveList(null, JSON.stringify({ state: validState, version: 0 }))
+    ).toEqual({ status: "saved", revision: 1 });
+
     const { useListStore } = await import("../useListStore");
     const { usePersistenceStatus } = await import("../usePersistenceStatus");
+
+    await useListStore.persist.rehydrate();
 
     expect(usePersistenceStatus.getState().status).toBe("ok");
     expect(useListStore.getState().items).toEqual([validItem]);
 
     useListStore.getState().addItem("New task");
 
-    expect(usePersistenceStatus.getState().status).toBe("ok");
-    const saved = localStorage.getItem("listStore");
-    if (saved === null) throw new Error("Store was not saved");
+    await vi.waitFor(() => {
+      expect(usePersistenceStatus.getState().pendingWrites).toBe(0);
+      expect(usePersistenceStatus.getState().status).toBe("ok");
+    });
 
-    expect(JSON.parse(saved)).toMatchObject({
-      state: {
-        items: [{ text: "Saved task" }, { text: "New task" }],
+    expect(await readList()).toMatchObject({
+      revision: 2,
+      value: {
+        state: {
+          items: [{ text: "Saved task" }, { text: "New task" }],
+        },
       },
     });
   } finally {
-    if (previous === null) {
-      localStorage.removeItem("listStore");
-    } else {
-      localStorage.setItem("listStore", previous);
-    }
+    vi.unstubAllGlobals();
     vi.resetModules();
   }
 });

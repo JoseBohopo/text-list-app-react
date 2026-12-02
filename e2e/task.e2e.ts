@@ -1,4 +1,6 @@
 import { expect, test } from "@playwright/test";
+import { addTask, readStoredList } from "./helpers";
+import { isValidPersistedState } from "../src/store/validatePersistedState";
 
 test("adds a task and keeps it after reload", async ({ page }) => {
   await page.goto("/");
@@ -16,6 +18,19 @@ test("adds a task and keeps it after reload", async ({ page }) => {
   });
 
   await expect(task).toBeVisible();
+  await expect
+    .poll(async () => {
+      const saved = await readStoredList(page);
+      if (saved === null) return false;
+
+      const parsed: unknown = JSON.parse(saved);
+      if (!isValidPersistedState(parsed)) {
+        throw new Error("Invalid saved task data");
+      }
+
+      return parsed.state.items.some((item) => item.text === "Browser test");
+    })
+    .toBe(true);
   await page.reload();
   await expect(task).toBeVisible();
 });
@@ -83,12 +98,19 @@ test("restores undo history after reload", async ({ page }) => {
   await complete.click();
 
   await expect
-    .poll(() =>
-      page.evaluate(() => {
-        const saved = localStorage.getItem("listStore");
-        return saved?.includes('"completed":true') ?? false;
-      })
-    )
+    .poll(async () => {
+      const saved = await readStoredList(page);
+      if (saved === null) return false;
+
+      const parsed: unknown = JSON.parse(saved);
+      if (!isValidPersistedState(parsed)) {
+        throw new Error("Invalid saved task data");
+      }
+
+      return parsed.state.items.some(
+        (item) => item.text === "Saved task" && item.completed
+      );
+    })
     .toBe(true);
 
   await page.reload();
@@ -96,4 +118,123 @@ test("restores undo history after reload", async ({ page }) => {
 
   await page.getByRole("button", { name: "Undo last action" }).click();
   await expect(complete).toHaveAttribute("aria-pressed", "false");
+});
+
+test("keeps a task after reloading with a pending save", async ({ page }) => {
+  await page.goto("/");
+  await expect(
+    page.getByRole("button", { name: "Add item", exact: true })
+  ).toBeVisible();
+
+  const coordinator = await page.context().newPage();
+  await coordinator.goto("/");
+  await expect(
+    coordinator.getByRole("button", { name: "Add item", exact: true })
+  ).toBeVisible();
+
+  await coordinator.evaluate(
+    () =>
+      new Promise<void>((resolve, reject) => {
+        const open = indexedDB.open("text-list-app", 1);
+
+        open.onupgradeneeded = () => open.transaction?.abort();
+        open.onerror = () => {
+          reject(open.error ?? new Error("Could not open task database"));
+        };
+
+        open.onsuccess = () => {
+          const database = open.result;
+          const transaction = database.transaction("lists", "readwrite");
+          let released = false;
+          let started = false;
+
+          window.addEventListener(
+            "release-test-transaction",
+            () => {
+              released = true;
+            },
+            { once: true }
+          );
+
+          transaction.oncomplete = () => database.close();
+          transaction.onabort = () => {
+            database.close();
+            reject(transaction.error ?? new Error("Transaction aborted"));
+          };
+
+          function keepAlive() {
+            const request = transaction.objectStore("lists").get("listStore");
+
+            request.onsuccess = () => {
+              if (!started) {
+                started = true;
+                resolve();
+              }
+
+              if (!released) keepAlive();
+            };
+          }
+
+          keepAlive();
+        };
+      })
+  );
+
+  const task = page.getByRole("button", {
+    name: "Select Pending task",
+    exact: true,
+  });
+
+  try {
+    await addTask(page, "Pending task");
+    await expect(task).toBeVisible();
+    await expect(
+      page.getByText("Saving changes...", { exact: true })
+    ).toBeVisible();
+
+    const dialogPromise = page.waitForEvent("dialog", { timeout: 5000 });
+    const reloadPromise = page
+      .evaluate(() => window.location.reload())
+      .then(
+        () => ({ error: null }),
+        (error: unknown) => ({ error })
+      );
+
+    const dialog = await dialogPromise;
+    const dialogType = dialog.type();
+    await dialog.dismiss();
+
+    const result = await reloadPromise;
+    if (result.error !== null) {
+      throw new Error("Reload attempt failed", { cause: result.error });
+    }
+
+    expect(dialogType).toBe("beforeunload");
+    await expect(task).toBeVisible();
+  } finally {
+    await coordinator.evaluate(() => {
+      window.dispatchEvent(new Event("release-test-transaction"));
+    });
+  }
+
+  await expect
+    .poll(async () => {
+      const saved = await readStoredList(page);
+      if (saved === null) return false;
+
+      const parsed: unknown = JSON.parse(saved);
+      if (!isValidPersistedState(parsed)) {
+        throw new Error("Invalid saved task data");
+      }
+
+      return parsed.state.items.some((item) => item.text === "Pending task");
+    })
+    .toBe(true);
+
+  await expect(
+    page.getByText("Saving changes...", { exact: true })
+  ).toBeHidden();
+
+  await page.reload();
+  await expect(task).toBeVisible();
 });

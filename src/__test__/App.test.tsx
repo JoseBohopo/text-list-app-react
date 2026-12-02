@@ -4,39 +4,71 @@ import App from "../App";
 import { useListStore } from "../store/useListStore";
 import { usePersistenceStatus } from "../store/usePersistenceStatus";
 
-it("shows a warning when tasks cannot be saved and hides it after recovery", () => {
-  useListStore.getState().reset();
-  const { unmount } = render(<App />);
+import { IDBFactory } from "fake-indexeddb";
+import { readList } from "../store/indexedDbStorage";
 
-  const setItem = vi
-    .spyOn(Storage.prototype, "setItem")
-    .mockImplementation(() => {
+it("shows a warning when tasks cannot be saved and hides it after recovery", async () => {
+  vi.stubGlobal("indexedDB", new IDBFactory());
+
+  try {
+    await useListStore.persist.rehydrate();
+    expect(usePersistenceStatus.getState().status).toBe("ok");
+
+    useListStore.getState().reset();
+
+    await vi.waitFor(() => {
+      expect(usePersistenceStatus.getState().pendingWrites).toBe(0);
+    });
+
+    const { unmount } = render(<App />);
+    const open = vi.spyOn(indexedDB, "open").mockImplementationOnce(() => {
       throw new DOMException("Storage full", "QuotaExceededError");
     });
 
-  try {
-    act(() => {
-      useListStore.getState().addItem("First task");
-    });
+    try {
+      act(() => {
+        useListStore.getState().addItem("First task");
+      });
 
-    expect(screen.getByRole("alert")).toHaveTextContent(
-      "Your changes could not be saved"
-    );
-    expect(screen.getByText("First task")).toBeInTheDocument();
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        "Your changes could not be saved"
+      );
+      expect(screen.getByText("First task")).toBeInTheDocument();
+      expect(open).toHaveBeenCalledOnce();
 
-    setItem.mockRestore();
+      open.mockRestore();
 
-    act(() => {
-      useListStore.getState().addItem("Second task");
-    });
+      act(() => {
+        useListStore.getState().addItem("Second task");
+      });
 
-    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-    expect(screen.getByText("First task")).toBeInTheDocument();
-    expect(screen.getByText("Second task")).toBeInTheDocument();
+      await vi.waitFor(() => {
+        expect(usePersistenceStatus.getState().pendingWrites).toBe(0);
+        expect(usePersistenceStatus.getState().status).toBe("ok");
+      });
+
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+      expect(screen.getByText("First task")).toBeInTheDocument();
+      expect(screen.getByText("Second task")).toBeInTheDocument();
+
+      expect(await readList()).toMatchObject({
+        value: {
+          state: {
+            items: [{ text: "First task" }, { text: "Second task" }],
+          },
+        },
+      });
+    } finally {
+      open.mockRestore();
+      unmount();
+      useListStore.getState().reset();
+
+      await vi.waitFor(() => {
+        expect(usePersistenceStatus.getState().pendingWrites).toBe(0);
+      });
+    }
   } finally {
-    setItem.mockRestore();
-    unmount();
-    useListStore.getState().reset();
+    vi.unstubAllGlobals();
   }
 });
 

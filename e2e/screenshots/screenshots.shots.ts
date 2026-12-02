@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { addTask } from "../helpers";
+import { addTask, seedStoredList } from "../helpers";
 
 const OUTPUT = "docs/screenshots";
 
@@ -61,9 +61,9 @@ function buildSavedState() {
 }
 
 async function seed(page: Page) {
-  await page.addInitScript((saved) => {
-    localStorage.setItem("listStore", saved);
-  }, buildSavedState());
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "No items yet" })).toBeVisible();
+  await seedStoredList(page, buildSavedState());
 }
 
 async function shoot(page: Page, name: string) {
