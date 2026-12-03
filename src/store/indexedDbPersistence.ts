@@ -1,7 +1,7 @@
 import type { PersistStorage } from "zustand/middleware";
 import type { PersistedList } from "./validatePersistedState";
 import { LIST_KEY } from "./indexedDbStorage";
-import type { SaveResult } from "./indexedDbStorage";
+import type { ListKey, SaveResult } from "./indexedDbStorage";
 import { createIndexedDbSession } from "./indexedDbSession";
 
 function checkName(name: string) {
@@ -9,8 +9,8 @@ function checkName(name: string) {
     throw new Error("Unexpected storage key");
   }
 }
-export function createIndexedDbPersistence() {
-  const session = createIndexedDbSession();
+export function createIndexedDbPersistence(key: ListKey = LIST_KEY) {
+  const session = createIndexedDbSession(key);
   let candidate: Awaited<ReturnType<typeof session.read>> | undefined;
   let reading = false;
 
@@ -56,5 +56,9 @@ export function createIndexedDbPersistence() {
     candidate = undefined;
   }
 
-  return { storage, adoptRead, discardRead };
+  function hasUnsettledWork() {
+    return reading || candidate !== undefined || session.hasUnsettledWork();
+  }
+
+  return { storage, adoptRead, discardRead, hasUnsettledWork };
 }

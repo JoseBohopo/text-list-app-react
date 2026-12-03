@@ -1,0 +1,120 @@
+import { StrictMode } from "react";
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { IDBFactory } from "fake-indexeddb";
+import { expect, it, vi } from "vitest";
+import AppRoot from "../AppRoot";
+import {
+  accountListKey,
+  readList,
+  saveList,
+} from "../store/indexedDbStorage";
+import { readPendingGuestCopy } from "../store/guestCopyPending";
+import { hasUnsettledWorkspace } from "../store/useListStore";
+import type { Item } from "../store/types/useListStore.types";
+import type { PersistedList } from "../store/validatePersistedState";
+
+const { useAuthSession, onReload } = vi.hoisted(() => ({
+  useAuthSession: vi.fn(),
+  onReload: vi.fn(),
+}));
+
+vi.mock("../hooks/useAuthSession", () => ({ useAuthSession }));
+
+vi.mock("../components/Auth/GuestTasksCopy", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("../components/Auth/GuestTasksCopy")>();
+
+  return {
+    GuestTasksCopy: ({ userId }: { userId: string }) => (
+      <actual.GuestTasksCopy userId={userId} onReload={onReload} />
+    ),
+  };
+});
+
+function task(id: number, text: string): Item {
+  return {
+    id,
+    text,
+    selected: false,
+    priority: "medium",
+    category: "personal",
+    completed: false,
+    createdAt: "2026-01-01T00:00:00.000Z",
+  };
+}
+
+function list(items: Item[]): PersistedList {
+  return {
+    state: {
+      items,
+      focusedIndex: 0,
+      history: [],
+      filters: { search: "", showCompleted: true },
+    },
+    version: 0,
+  };
+}
+
+it("prepares only the selected guest task before reloading", async () => {
+  vi.stubGlobal("indexedDB", new IDBFactory());
+  const user = userEvent.setup();
+
+  try {
+    const accountKey = accountListKey("user-1");
+    const guest = list([task(1, "Guest first"), task(2, "Guest second")]);
+    const account = list([task(1, "Account task")]);
+
+    await saveList(null, JSON.stringify(guest));
+    await saveList(null, JSON.stringify(account), accountKey);
+
+    useAuthSession.mockReturnValue({
+      status: "ready",
+      session: { user: { id: "user-1", email: "user@example.com" } },
+    });
+
+    const { unmount } = render(
+      <StrictMode>
+        <AppRoot />
+      </StrictMode>
+    );
+
+    try {
+      await screen.findByText("Guest tasks found");
+
+      await waitFor(() => {
+        expect(hasUnsettledWorkspace()).toBe(false);
+      });
+
+      await user.click(screen.getByRole("button", { name: "Choose tasks" }));
+
+      const dialog = screen.getByRole("dialog");
+      await user.click(
+        within(dialog).getByRole("checkbox", { name: /Guest second/ })
+      );
+      await user.click(
+        within(dialog).getByRole("button", { name: "Copy 1 tasks" })
+      );
+
+      await waitFor(() => {
+        expect(onReload).toHaveBeenCalledOnce();
+      });
+
+      const request = await readPendingGuestCopy(accountKey);
+
+      expect(request).toMatchObject({
+        accountKey,
+        guestRevision: 1,
+        accountRevision: 1,
+        selectedIds: [2],
+      });
+      expect(request?.operationId).toBeTruthy();
+      expect(await readList(accountKey)).toEqual({ revision: 1, value: account });
+      expect(await readList()).toEqual({ revision: 1, value: guest });
+    } finally {
+      unmount();
+    }
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});

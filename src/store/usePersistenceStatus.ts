@@ -1,6 +1,6 @@
 import { create } from "zustand";
 
-type PersistenceStatus =
+export type PersistenceStatus =
   "ok" | "read-error" | "write-error" | "conflict" | "sync-error";
 
 interface PersistenceStatusStore {
@@ -16,3 +16,20 @@ export const usePersistenceStatus = create<PersistenceStatusStore>((set) => ({
   setStatus: (status) => set({ status }),
   setPendingWrites: (pendingWrites) => set({ pendingWrites }),
 }));
+
+export function waitForPendingWrites(): Promise<PersistenceStatus> {
+  const current = usePersistenceStatus.getState();
+
+  if (current.pendingWrites === 0) {
+    return Promise.resolve(current.status);
+  }
+
+  return new Promise((resolve) => {
+    const unsubscribe = usePersistenceStatus.subscribe((state) => {
+      if (state.pendingWrites !== 0) return;
+
+      unsubscribe();
+      resolve(state.status);
+    });
+  });
+}

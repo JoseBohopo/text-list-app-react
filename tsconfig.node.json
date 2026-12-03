@@ -25,6 +25,7 @@
   "include": [
     "vite.config.ts",
     "playwright.config.ts",
+    "playwright.auth.config.ts",
     "playwright.screenshots.config.ts",
     "e2e/**/*.ts"
   ]

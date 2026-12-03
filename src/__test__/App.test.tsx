@@ -4,6 +4,8 @@ import App from "../App";
 import { useListStore } from "../store/useListStore";
 import { usePersistenceStatus } from "../store/usePersistenceStatus";
 
+import { AuthPanel } from "../components/Auth/AuthPanel";
+
 import { IDBFactory } from "fake-indexeddb";
 import { readList } from "../store/indexedDbStorage";
 
@@ -110,4 +112,11 @@ it("explains a cross-tab conflict and offers to reload", () => {
     unmount();
     usePersistenceStatus.getState().setStatus("ok");
   }
+});
+
+it("shows the account panel alongside the task interface", () => {
+  render(<App account={<AuthPanel status="ready" session={null} />} />);
+
+  expect(screen.getByRole("heading", { name: "Stay Organized" })).toBeVisible();
+  expect(screen.getByRole("button", { name: "Sign in" })).toBeVisible();
 });

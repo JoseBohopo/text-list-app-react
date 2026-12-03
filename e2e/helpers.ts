@@ -30,8 +30,8 @@ export async function addTask(
   await expect(dialog).toBeHidden();
 }
 
-export async function readStoredList(page: Page): Promise<string | null> {
-  return page.evaluate(async () => {
+export async function readStoredList(page: Page, key = "listStore"): Promise<string | null> {
+  return page.evaluate(async (listKey) => {
     const database = await new Promise<IDBDatabase>((resolve, reject) => {
       const request = indexedDB.open("text-list-app", 1);
       let blocked = false;
@@ -58,7 +58,7 @@ export async function readStoredList(page: Page): Promise<string | null> {
         const transaction = database.transaction("lists", "readonly");
         const request: IDBRequest<unknown> = transaction
           .objectStore("lists")
-          .get("listStore");
+          .get(listKey);
 
         let result: unknown;
         request.onsuccess = () => {
@@ -89,7 +89,7 @@ export async function readStoredList(page: Page): Promise<string | null> {
     } finally {
       database.close();
     }
-  });
+  }, key);
 }
 
 export async function seedStoredList(page: Page, value: string): Promise<void> {

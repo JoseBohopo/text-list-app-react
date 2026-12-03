@@ -1,8 +1,14 @@
 import { IDBFactory } from "fake-indexeddb";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { createListWriter, readList, saveList } from "../indexedDbStorage";
+import {
+  accountListKey,
+  createListWriter,
+  readList,
+  saveList,
+} from "../indexedDbStorage";
 import { createIndexedDbSession } from "../indexedDbSession";
 import { createIndexedDbPersistence } from "../indexedDbPersistence";
+import { openListSync } from "../listSync";
 
 function listValue(search: string): string {
   return JSON.stringify({
@@ -187,4 +193,179 @@ it("rejects an adapter read made stale by a local save", async () => {
 
   expect(await storage.getItem("listStore")).toEqual(value);
   expect(adoptRead()).toBe(true);
+});
+
+it("keeps guest and account lists independent", async () => {
+  const alice = accountListKey("alice");
+  const bob = accountListKey("bob");
+  const aliceWriter = createListWriter(null, alice);
+
+  expect(await saveList(null, listValue("guest"))).toEqual({
+    status: "saved",
+    revision: 1,
+  });
+
+  expect(await aliceWriter(listValue("alice"))).toEqual({
+    status: "saved",
+    revision: 1,
+  });
+
+  expect(await saveList(null, listValue("bob"), bob)).toEqual({
+    status: "saved",
+    revision: 1,
+  });
+
+  expect(await aliceWriter(listValue("alice updated"))).toEqual({
+    status: "saved",
+    revision: 2,
+  });
+
+  expect(await saveList(1, listValue("stale"), alice)).toEqual({
+    status: "conflict",
+  });
+
+  expect(await readList()).toMatchObject({
+    revision: 1,
+    value: { state: { filters: { search: "guest" } } },
+  });
+
+  expect(await readList(alice)).toMatchObject({
+    revision: 2,
+    value: { state: { filters: { search: "alice updated" } } },
+  });
+
+  expect(await readList(bob)).toMatchObject({
+    revision: 1,
+    value: { state: { filters: { search: "bob" } } },
+  });
+});
+
+it("keeps persistence sessions bound to their own lists", async () => {
+  const guest = createIndexedDbPersistence();
+  const account = createIndexedDbPersistence(accountListKey("alice"));
+
+  expect(await guest.storage.getItem("listStore")).toBeNull();
+  expect(await account.storage.getItem("listStore")).toBeNull();
+  expect(guest.adoptRead()).toBe(true);
+  expect(account.adoptRead()).toBe(true);
+
+  const guestValue = {
+    state: {
+      items: [],
+      focusedIndex: 0,
+      history: [],
+      filters: { search: "guest", showCompleted: true },
+    },
+    version: 0,
+  };
+
+  const accountValue = {
+    ...guestValue,
+    state: {
+      ...guestValue.state,
+      filters: { search: "account", showCompleted: true },
+    },
+  };
+
+  expect(
+    await Promise.all([
+      guest.storage.setItem("listStore", guestValue),
+      account.storage.setItem("listStore", accountValue),
+    ])
+  ).toEqual([
+    { status: "saved", revision: 1 },
+    { status: "saved", revision: 1 },
+  ]);
+
+  expect(await guest.storage.getItem("listStore")).toEqual(guestValue);
+  expect(guest.adoptRead()).toBe(true);
+
+  expect(await account.storage.getItem("listStore")).toEqual(accountValue);
+  expect(account.adoptRead()).toBe(true);
+});
+
+it("notifies only tabs using the same list", async () => {
+  const guestUpdates = vi.fn();
+  const aliceUpdates = vi.fn();
+  const bobUpdates = vi.fn();
+  const onError = vi.fn();
+
+  const guestSender = openListSync(vi.fn(), onError);
+  const guestReceiver = openListSync(guestUpdates, onError);
+  const aliceSender = openListSync(vi.fn(), onError, accountListKey("alice"));
+  const aliceReceiver = openListSync(
+    aliceUpdates,
+    onError,
+    accountListKey("alice")
+  );
+  const bobReceiver = openListSync(bobUpdates, onError, accountListKey("bob"));
+
+  try {
+    guestSender.notify();
+
+    await vi.waitFor(() => {
+      expect(guestUpdates).toHaveBeenCalledOnce();
+    });
+
+    aliceSender.notify();
+
+    await vi.waitFor(() => {
+      expect(aliceUpdates).toHaveBeenCalledOnce();
+    });
+
+    expect(guestUpdates).toHaveBeenCalledOnce();
+    expect(bobUpdates).not.toHaveBeenCalled();
+    expect(onError).not.toHaveBeenCalled();
+  } finally {
+    guestSender.close();
+    guestReceiver.close();
+    aliceSender.close();
+    aliceReceiver.close();
+    bobReceiver.close();
+  }
+});
+
+it("tracks reads and unsaved changes until they are resolved", async () => {
+  const persistence = createIndexedDbPersistence();
+
+  const read = persistence.storage.getItem("listStore");
+  expect(persistence.hasUnsettledWork()).toBe(true);
+
+  await read;
+  expect(persistence.hasUnsettledWork()).toBe(true);
+
+  expect(persistence.adoptRead()).toBe(true);
+  expect(persistence.hasUnsettledWork()).toBe(false);
+
+  const value = {
+    state: {
+      items: [],
+      focusedIndex: 0,
+      history: [],
+      filters: { search: "local", showCompleted: true },
+    },
+    version: 0,
+  };
+
+  const open = vi.spyOn(indexedDB, "open").mockImplementationOnce(() => {
+    throw new Error("Storage unavailable");
+  });
+
+  try {
+    const failedSave = persistence.storage.setItem("listStore", value);
+    expect(persistence.hasUnsettledWork()).toBe(true);
+
+    await expect(failedSave).rejects.toThrow("Storage unavailable");
+    expect(persistence.hasUnsettledWork()).toBe(true);
+
+    open.mockRestore();
+
+    const retry = persistence.storage.setItem("listStore", value);
+    expect(persistence.hasUnsettledWork()).toBe(true);
+
+    await expect(retry).resolves.toEqual({ status: "saved", revision: 1 });
+    expect(persistence.hasUnsettledWork()).toBe(false);
+  } finally {
+    open.mockRestore();
+  }
 });
