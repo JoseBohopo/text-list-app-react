@@ -1,6 +1,5 @@
 import { StrictMode } from "react";
 import { act, render, screen, waitFor } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
 import { IDBFactory } from "fake-indexeddb";
 import { expect, it, vi } from "vitest";
 import { WorkspaceGate } from "../WorkspaceGate";
@@ -62,7 +61,6 @@ function Tasks() {
 
 it("recovers a committed copy and hydrates the current account revision", async () => {
   vi.stubGlobal("indexedDB", new IDBFactory());
-  const user = userEvent.setup();
 
   try {
     const accountKey = accountListKey("user-1");
@@ -97,7 +95,9 @@ it("recovers a committed copy and hydrates the current account revision", async 
       },
     };
 
-    await expect(saveList(2, JSON.stringify(updated), accountKey)).resolves.toEqual({
+    await expect(
+      saveList(2, JSON.stringify(updated), accountKey)
+    ).resolves.toEqual({
       status: "saved",
       revision: 3,
     });
@@ -118,7 +118,7 @@ it("recovers a committed copy and hydrates the current account revision", async 
       expect(screen.getByText("Account task")).toBeVisible();
       expect(screen.getByText("Guest task")).toBeVisible();
       expect(screen.getByText("Later task")).toBeVisible();
-      expect(await readPendingGuestCopy(accountKey)).toEqual(request);
+      expect(await readPendingGuestCopy(accountKey)).toBeNull();
 
       act(() => {
         useListStore.getState().addItem("After recovery");
@@ -134,8 +134,6 @@ it("recovers a committed copy and hydrates the current account revision", async 
           "After recovery",
         ]);
       });
-
-      await user.click(screen.getByRole("button", { name: "Dismiss" }));
 
       await waitFor(async () => {
         expect(await readPendingGuestCopy(accountKey)).toBeNull();

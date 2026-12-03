@@ -1,6 +1,5 @@
 import { StrictMode } from "react";
 import { act, render, screen, waitFor } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
 import { IDBFactory } from "fake-indexeddb";
 import { expect, it, vi } from "vitest";
 import { WorkspaceGate } from "../WorkspaceGate";
@@ -12,6 +11,7 @@ import {
 import {
   beginGuestCopy,
   readPendingGuestCopy,
+  finishGuestCopy,
 } from "../../../store/guestCopyPending";
 import { useListStore } from "../../../store/useListStore";
 import type { Item } from "../../../store/types/useListStore.types";
@@ -61,7 +61,6 @@ function Tasks() {
 
 it("copies a pending selection before loading the account", async () => {
   vi.stubGlobal("indexedDB", new IDBFactory());
-  const user = userEvent.setup();
 
   try {
     const accountKey = accountListKey("user-1");
@@ -107,7 +106,23 @@ it("copies a pending selection before loading the account", async () => {
         },
       });
       expect(await readList()).toEqual({ revision: 1, value: guest });
-      expect(await readPendingGuestCopy(accountKey)).toEqual(request);
+      await waitFor(async () => {
+        expect(await readPendingGuestCopy(accountKey)).toBeNull();
+      });
+
+      const nextRequest = {
+        ...request,
+        operationId: "next-copy",
+        accountRevision: 2,
+        selectedIds: [1],
+      };
+
+      expect(await beginGuestCopy(nextRequest)).toMatchObject({
+        status: "created",
+      });
+      expect(await finishGuestCopy(nextRequest)).toMatchObject({
+        status: "cancelled",
+      });
 
       act(() => {
         useListStore.getState().addItem("After copy");
@@ -116,8 +131,6 @@ it("copies a pending selection before loading the account", async () => {
       await waitFor(async () => {
         expect((await readList(accountKey))?.revision).toBe(3);
       });
-
-      await user.click(screen.getByRole("button", { name: "Dismiss" }));
 
       await waitFor(async () => {
         expect(await readPendingGuestCopy(accountKey)).toBeNull();

@@ -1,5 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
+import appStyles from "../../App.module.css";
+import { AppHeader } from "../AppHeader";
 import { useAuthSession } from "../../hooks/useAuthSession";
 import { accountListKey, LIST_KEY } from "../../store/indexedDbStorage";
 import {
@@ -19,13 +21,16 @@ import { WorkspaceTransition } from "./WorkspaceTransition";
 
 import { Button } from "../ui/Button/Button";
 
+import styles from "./WorkspaceGate.module.css";
+
 type Auth = ReturnType<typeof useAuthSession>;
 
 type GateState =
   | { status: "loading" }
   | { status: "ready" | "error" | "startup-error" | "changed"; key: ListKey }
   | {
-      status: "copying" | "copy-error" | "conflict" | "copied";
+      status:
+        "copying" | "copy-error" | "conflict" | "copied" | "finalization-error";
       key: ListKey;
       request: CopyGuestTasksRequest;
     };
@@ -103,37 +108,22 @@ function CopySuccess({
   readonly request: CopyGuestTasksRequest;
   readonly onAcknowledged: (request: CopyGuestTasksRequest) => void;
 }) {
-  const [closing, setClosing] = useState(false);
-  const [error, setError] = useState(false);
+  useEffect(() => {
+    const timer = window.setTimeout(() => onAcknowledged(request), 5000);
+    return () => window.clearTimeout(timer);
+  }, [request, onAcknowledged]);
 
-  async function acknowledge() {
-    setClosing(true);
-    setError(false);
+  return <output className={styles.copySuccess}>Guest tasks copied.</output>;
+}
 
-    try {
-      const result = await finishGuestCopy(request);
-
-      if (result.status !== "copied") {
-        throw new Error("Copy was not completed");
-      }
-
-      onAcknowledged(request);
-    } catch (failure) {
-      console.error("Could not acknowledge guest task copy.", failure);
-      setError(true);
-    } finally {
-      setClosing(false);
-    }
-  }
-
+function WorkspaceLoading({ message }: { readonly message: string }) {
   return (
-    <section>
-      <output>Guest tasks copied.</output>
-      {error && <p role="alert">Could not dismiss the message. Try again.</p>}
-      <Button type="button" disabled={closing} onClick={() => void acknowledge()}>
-        {closing ? "Closing..." : "Dismiss"}
-      </Button>
-    </section>
+    <main className={appStyles.app}>
+      <section className={appStyles.container} aria-labelledby="main-title">
+        <AppHeader />
+        <output>{message}</output>
+      </section>
+    </main>
   );
 }
 
@@ -163,11 +153,11 @@ function GateContent({
   }
 
   if (auth.status === "loading" || workspaceKey === null) {
-    return <output>Checking account...</output>;
+    return <WorkspaceLoading message="Checking account..." />;
   }
 
   if (state.status === "loading" || state.key !== workspaceKey) {
-    return <output>Loading tasks...</output>;
+    return <WorkspaceLoading message="Loading tasks..." />;
   }
 
   switch (state.status) {
@@ -176,7 +166,18 @@ function GateContent({
       return <p role="alert">Could not load tasks. Please reload the page.</p>;
 
     case "copying":
-      return <output>Copying tasks...</output>;
+      return <WorkspaceLoading message="Copying tasks..." />;
+    case "finalization-error":
+      return (
+        <section>
+          <p role="alert">
+            Could not finish copying. Tasks may already have been copied.
+          </p>
+          <Button type="button" onClick={() => window.location.reload()}>
+            Retry
+          </Button>
+        </section>
+      );
 
     case "conflict":
     case "copy-error":
@@ -195,18 +196,18 @@ function GateContent({
       return <CurrentWorkspaceTransition />;
 
     case "copied":
+    case "ready":
       return (
         <>
-          <CopySuccess
-            request={state.request}
-            onAcknowledged={onCopyAcknowledged}
-          />
+          {state.status === "copied" && (
+            <CopySuccess
+              request={state.request}
+              onAcknowledged={onCopyAcknowledged}
+            />
+          )}
           {renderChildren(auth)}
         </>
       );
-
-    case "ready":
-      return <>{renderChildren(auth)}</>;
   }
 }
 
@@ -234,6 +235,23 @@ export function WorkspaceGate({ children }: WorkspaceGateProps) {
   const [attempt, setAttempt] = useState(0);
   const [cancelling, setCancelling] = useState(false);
   const [cancelError, setCancelError] = useState<string | null>(null);
+
+  const handleCopyAcknowledged = useCallback(
+    (request: CopyGuestTasksRequest) => {
+      setState((previous) => {
+        if (
+          previous.status === "copied" &&
+          previous.key === request.accountKey &&
+          previous.request.operationId === request.operationId
+        ) {
+          return { status: "ready", key: previous.key };
+        }
+
+        return previous;
+      });
+    },
+    []
+  );
 
   const invalidSession =
     auth.status === "ready" &&
@@ -322,6 +340,28 @@ export function WorkspaceGate({ children }: WorkspaceGateProps) {
 
         if (!active) return;
 
+        if (copiedRequest) {
+          try {
+            const result = await finishGuestCopy(copiedRequest);
+
+            if (result.status !== "copied") {
+              throw new Error("Copy was not completed");
+            }
+          } catch (error) {
+            if (active) {
+              console.error("Could not finalize guest task copy.", error);
+              setState({
+                status: "finalization-error",
+                key: workspaceKey,
+                request: copiedRequest,
+              });
+            }
+            return;
+          }
+
+          if (!active) return;
+        }
+
         setState((previous) => {
           if (copiedRequest) {
             return {
@@ -380,19 +420,7 @@ export function WorkspaceGate({ children }: WorkspaceGateProps) {
         setAttempt((previous) => previous + 1);
       }}
       renderChildren={children}
-          onCopyAcknowledged={(request) => {
-      setState((previous) => {
-        if (
-          previous.status === "copied" &&
-          previous.key === request.accountKey &&
-          previous.request.operationId === request.operationId
-        ) {
-          return { status: "ready", key: previous.key };
-        }
-    
-        return previous;
-      });
-    }}
+      onCopyAcknowledged={handleCopyAcknowledged}
     />
   );
 }

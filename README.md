@@ -60,8 +60,9 @@ local tasks. Workspace separation is not a security boundary against someone
 with access to the same browser profile.
 
 After signing in, you can choose guest tasks to copy into the account workspace.
-The original guest tasks remain unchanged. If the copy fails, the app offers
-recovery; if tasks changed during the operation, cancel and choose again.
+The original guest tasks remain unchanged. Copying the same guest task again
+creates another copy. If the copy fails, the app offers recovery; if tasks
+changed during the operation, cancel and choose again.
 
 ## Project Structure
 

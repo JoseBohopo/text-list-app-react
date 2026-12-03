@@ -65,7 +65,8 @@ beforeEach(() => {
   initializeWorkspace.mockResolvedValue(undefined);
   readPendingGuestCopy.mockResolvedValue(null);
   executePendingGuestCopy.mockReset();
-finishGuestCopy.mockReset();
+  finishGuestCopy.mockReset();
+  finishGuestCopy.mockResolvedValue({ status: "copied", revision: 1 });
 });
 
 it("waits for the session and the account workspace", async () => {
@@ -82,6 +83,8 @@ it("waits for the session and the account workspace", async () => {
   useAuthSession.mockReturnValue({ status: "loading", session: null });
 
   const { rerender } = render(gate());
+
+  expect(screen.getByRole("heading", { name: "Stay Organized" })).toBeVisible();
 
   expect(initializeWorkspace).not.toHaveBeenCalled();
   expect(screen.queryByText("Tasks ready: ready")).not.toBeInTheDocument();
@@ -271,9 +274,7 @@ it("cancels a conflicting copy before loading the account", async () => {
 
   render(gate());
 
-  expect(await screen.findByRole("alert")).toHaveTextContent(
-    "Tasks changed"
-  );
+  expect(await screen.findByRole("alert")).toHaveTextContent("Tasks changed");
   expect(initializeWorkspace).not.toHaveBeenCalled();
 
   await user.click(screen.getByRole("button", { name: "Cancel copy" }));
@@ -324,50 +325,6 @@ it("recovers a copy that completed before cancellation", async () => {
   }
 });
 
-it("keeps the success message if dismissal fails and allows retry", async () => {
-  const user = userEvent.setup();
-  const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
-  const request = {
-    operationId: "copy-success",
-    accountKey: "account:user-1",
-    guestRevision: 1,
-    accountRevision: null,
-    selectedIds: [1],
-  };
-
-  try {
-    useAuthSession.mockReturnValue({ status: "ready", session });
-    readPendingGuestCopy.mockResolvedValue(request);
-    executePendingGuestCopy.mockResolvedValue({ status: "copied", revision: 1 });
-    finishGuestCopy
-      .mockRejectedValueOnce(new Error("Storage unavailable"))
-      .mockResolvedValueOnce({ status: "copied", revision: 1 });
-
-    render(gate());
-
-    expect(await screen.findByText("Guest tasks copied.")).toBeVisible();
-
-    await user.click(screen.getByRole("button", { name: "Dismiss" }));
-
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Could not dismiss the message"
-    );
-    expect(screen.getByText("Guest tasks copied.")).toBeVisible();
-    expect(screen.getByText("Tasks ready: ready")).toBeVisible();
-
-    await user.click(screen.getByRole("button", { name: "Dismiss" }));
-
-    await waitFor(() => {
-      expect(screen.queryByText("Guest tasks copied.")).not.toBeInTheDocument();
-    });
-    expect(finishGuestCopy).toHaveBeenCalledTimes(2);
-    expect(finishGuestCopy).toHaveBeenLastCalledWith(request);
-    expect(screen.getByText("Tasks ready: ready")).toBeVisible();
-  } finally {
-    consoleError.mockRestore();
-  }
-});
-
 it("does not show the previous account after a copy finishes", async () => {
   const request = {
     operationId: "copy-in-progress",
@@ -407,4 +364,83 @@ it("does not show the previous account after a copy finishes", async () => {
   expect(screen.queryByText("Guest tasks copied.")).not.toBeInTheDocument();
   expect(initializeWorkspace).toHaveBeenCalledWith("listStore");
   expect(initializeWorkspace).not.toHaveBeenCalledWith("account:user-1");
+});
+
+it("reports a failure to finalize a completed copy", async () => {
+  const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+  const request = {
+    operationId: "copy-finalization-error",
+    accountKey: "account:user-1",
+    guestRevision: 1,
+    accountRevision: null,
+    selectedIds: [1],
+  };
+
+  try {
+    useAuthSession.mockReturnValue({ status: "ready", session });
+    readPendingGuestCopy.mockResolvedValue(request);
+    executePendingGuestCopy.mockResolvedValue({
+      status: "copied",
+      revision: 1,
+    });
+    finishGuestCopy.mockRejectedValue(new Error("Storage unavailable"));
+
+    render(gate());
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Could not finish copying"
+    );
+    expect(screen.getByRole("button", { name: "Retry" })).toBeEnabled();
+    expect(screen.queryByText("Guest tasks copied.")).not.toBeInTheDocument();
+  } finally {
+    consoleError.mockRestore();
+  }
+});
+
+it("automatically hides the success message after five seconds", async () => {
+  vi.useFakeTimers();
+
+  const request = {
+    operationId: "copy-auto-dismiss",
+    accountKey: "account:user-1",
+    guestRevision: 1,
+    accountRevision: null,
+    selectedIds: [1],
+  };
+
+  useAuthSession.mockReturnValue({ status: "ready", session });
+  readPendingGuestCopy.mockResolvedValue(request);
+  executePendingGuestCopy.mockResolvedValue({
+    status: "copied",
+    revision: 1,
+  });
+
+  const { rerender, unmount } = render(gate());
+
+  try {
+    await act(async () => {});
+
+    expect(screen.getByText("Guest tasks copied.")).toBeVisible();
+
+    act(() => {
+      vi.advanceTimersByTime(4999);
+    });
+
+    expect(screen.getByText("Guest tasks copied.")).toBeVisible();
+    const workspace = screen.getByText("Tasks ready: ready");
+
+    rerender(gate());
+
+    act(() => {
+      vi.advanceTimersByTime(1);
+    });
+
+    expect(screen.getByText("Tasks ready: ready")).toBe(workspace);
+    expect(screen.queryByText("Guest tasks copied.")).not.toBeInTheDocument();
+    expect(screen.getByText("Tasks ready: ready")).toBeVisible();
+    expect(finishGuestCopy).toHaveBeenCalledOnce();
+  } finally {
+    unmount();
+    vi.useRealTimers();
+  }
 });
