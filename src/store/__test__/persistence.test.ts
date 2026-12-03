@@ -219,3 +219,269 @@ it("loads valid saved tasks and allows further changes", async () => {
     vi.resetModules();
   }
 });
+
+it("loads the selected account without changing the guest list", async () => {
+  vi.resetModules();
+  vi.stubGlobal("indexedDB", new IDBFactory());
+
+  try {
+    const { accountListKey, readList, saveList } =
+      await import("../indexedDbStorage");
+    const accountKey = accountListKey("user-1");
+
+    const guest = {
+      state: {
+        ...validState,
+        items: [{ ...validItem, text: "Guest task" }],
+      },
+      version: 0,
+    };
+    const account = {
+      state: {
+        ...validState,
+        items: [{ ...validItem, text: "Account task" }],
+      },
+      version: 0,
+    };
+
+    await saveList(null, JSON.stringify(guest));
+    await saveList(null, JSON.stringify(account), accountKey);
+
+    const { configureInitialWorkspace, useListStore } =
+      await import("../useListStore");
+
+    configureInitialWorkspace(accountKey);
+
+    const hydration = useListStore.persist.rehydrate();
+
+    expect(() => configureInitialWorkspace(accountKey)).toThrow(
+      "Cannot change task workspace after initialization"
+    );
+
+    await hydration;
+
+    expect(useListStore.getState().items[0].text).toBe("Account task");
+    expect(await readList()).toEqual({ revision: 1, value: guest });
+  } finally {
+    vi.unstubAllGlobals();
+    vi.resetModules();
+  }
+});
+
+it("detects unresolved workspace work before changing accounts", async () => {
+  vi.resetModules();
+  vi.stubGlobal("indexedDB", new IDBFactory());
+
+  try {
+    const { hasUnsettledWorkspace, useListStore } =
+      await import("../useListStore");
+    const { usePersistenceStatus } = await import("../usePersistenceStatus");
+
+    const hydration = useListStore.persist.rehydrate();
+    expect(hasUnsettledWorkspace()).toBe(true);
+
+    await hydration;
+    expect(hasUnsettledWorkspace()).toBe(false);
+
+    const open = vi.spyOn(indexedDB, "open").mockImplementationOnce(() => {
+      throw new Error("Storage unavailable");
+    });
+
+    try {
+      useListStore.getState().addItem("First task");
+      expect(hasUnsettledWorkspace()).toBe(true);
+
+      await vi.waitFor(() => {
+        expect(usePersistenceStatus.getState().pendingWrites).toBe(0);
+        expect(usePersistenceStatus.getState().status).toBe("write-error");
+      });
+
+      expect(hasUnsettledWorkspace()).toBe(true);
+      open.mockRestore();
+
+      useListStore.getState().addItem("Second task");
+
+      await vi.waitFor(() => {
+        expect(usePersistenceStatus.getState().pendingWrites).toBe(0);
+        expect(usePersistenceStatus.getState().status).toBe("ok");
+      });
+
+      expect(hasUnsettledWorkspace()).toBe(false);
+    } finally {
+      open.mockRestore();
+    }
+  } finally {
+    vi.unstubAllGlobals();
+    vi.resetModules();
+  }
+});
+
+it("initializes the selected workspace only once", async () => {
+  vi.resetModules();
+  vi.stubGlobal("indexedDB", new IDBFactory());
+
+  try {
+    const { accountListKey, LIST_KEY, saveList } =
+      await import("../indexedDbStorage");
+    const accountKey = accountListKey("user-1");
+
+    await saveList(
+      null,
+      JSON.stringify({
+        state: {
+          ...validState,
+          items: [{ ...validItem, text: "Account task" }],
+        },
+        version: 0,
+      }),
+      accountKey
+    );
+
+    const { initializeWorkspace, useListStore } =
+      await import("../useListStore");
+
+    const first = initializeWorkspace(accountKey);
+    const second = initializeWorkspace(accountKey);
+
+    expect(second).toBe(first);
+    await expect(initializeWorkspace(LIST_KEY)).rejects.toThrow(
+      "A different task workspace has already been selected"
+    );
+
+    await first;
+
+    expect(useListStore.getState().items[0].text).toBe("Account task");
+    expect(initializeWorkspace(accountKey)).toBe(first);
+
+    await expect(initializeWorkspace(LIST_KEY)).rejects.toThrow(
+      "A different task workspace has already been selected"
+    );
+  } finally {
+    vi.unstubAllGlobals();
+    vi.resetModules();
+  }
+});
+
+it("reports an initialization read failure", async () => {
+  vi.resetModules();
+  vi.stubGlobal("indexedDB", new IDBFactory());
+
+  try {
+    const { LIST_KEY } = await import("../indexedDbStorage");
+    const { initializeWorkspace } = await import("../useListStore");
+    const { usePersistenceStatus } = await import("../usePersistenceStatus");
+
+    vi.spyOn(indexedDB, "open").mockImplementationOnce(() => {
+      throw new Error("Storage unavailable");
+    });
+
+    await expect(initializeWorkspace(LIST_KEY)).rejects.toThrow(
+      "Could not load the task workspace"
+    );
+    expect(usePersistenceStatus.getState().status).toBe("read-error");
+  } finally {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    vi.resetModules();
+  }
+});
+
+it("initializes successfully when a refresh starts immediately after loading", async () => {
+  vi.resetModules();
+  vi.stubGlobal("indexedDB", new IDBFactory());
+
+  let refresh: Promise<void> | undefined;
+  let stopListening: (() => void) | undefined;
+
+  try {
+    const { LIST_KEY } = await import("../indexedDbStorage");
+    const { initializeWorkspace, useListStore } =
+      await import("../useListStore");
+
+    let refreshStarted = false;
+
+    stopListening = useListStore.persist.onFinishHydration(() => {
+      if (refreshStarted) return;
+
+      refreshStarted = true;
+      refresh = Promise.resolve(useListStore.persist.rehydrate());
+    });
+
+    await expect(initializeWorkspace(LIST_KEY)).resolves.toBeUndefined();
+    expect(refreshStarted).toBe(true);
+  } finally {
+    stopListening?.();
+    await refresh;
+    vi.unstubAllGlobals();
+    vi.resetModules();
+  }
+});
+
+it("reports a refresh failure during initialization", async () => {
+  vi.resetModules();
+  vi.stubGlobal("indexedDB", new IDBFactory());
+
+  let refresh: Promise<void> | undefined;
+  let stopListening: (() => void) | undefined;
+
+  try {
+    const { LIST_KEY } = await import("../indexedDbStorage");
+    const { initializeWorkspace, useListStore } =
+      await import("../useListStore");
+    const { usePersistenceStatus } = await import("../usePersistenceStatus");
+
+    const open = vi.spyOn(indexedDB, "open");
+    let refreshStarted = false;
+
+    stopListening = useListStore.persist.onFinishHydration(() => {
+      if (refreshStarted) return;
+      refreshStarted = true;
+
+      open.mockImplementationOnce(() => {
+        throw new Error("Storage unavailable");
+      });
+      refresh = Promise.resolve(useListStore.persist.rehydrate());
+    });
+
+    await expect(initializeWorkspace(LIST_KEY)).rejects.toThrow(
+      "Could not load the task workspace"
+    );
+    expect(refreshStarted).toBe(true);
+    expect(usePersistenceStatus.getState().status).toBe("read-error");
+  } finally {
+    stopListening?.();
+    await refresh;
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    vi.resetModules();
+  }
+});
+
+it("waits for pending writes and reports their final status", async () => {
+  vi.resetModules();
+
+  try {
+    const { usePersistenceStatus, waitForPendingWrites } =
+      await import("../usePersistenceStatus");
+
+    expect(await waitForPendingWrites()).toBe("ok");
+
+    usePersistenceStatus.getState().setPendingWrites(2);
+
+    const completed = vi.fn();
+    const waiting = waitForPendingWrites();
+    void waiting.then(completed);
+
+    usePersistenceStatus.getState().setStatus("write-error");
+    usePersistenceStatus.getState().setPendingWrites(1);
+
+    await Promise.resolve();
+    expect(completed).not.toHaveBeenCalled();
+
+    usePersistenceStatus.getState().setPendingWrites(0);
+
+    expect(await waiting).toBe("write-error");
+  } finally {
+    vi.resetModules();
+  }
+});

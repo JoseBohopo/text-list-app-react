@@ -1,8 +1,13 @@
+import { LIST_KEY } from "./indexedDbStorage";
+import type { ListKey } from "./indexedDbStorage";
+
 export function openListSync(
   onUpdate: () => void,
-  onError: (event: MessageEvent<unknown>) => void
+  onError: (event: MessageEvent<unknown>) => void,
+  key: ListKey = LIST_KEY
 ) {
-  const channel = new BroadcastChannel("text-list-app");
+  const name = key === LIST_KEY ? "text-list-app" : `text-list-app:${key}`;
+  const channel = new BroadcastChannel(name);
 
   channel.onmessage = (event: MessageEvent<unknown>) => {
     if (event.data === "list-updated") {

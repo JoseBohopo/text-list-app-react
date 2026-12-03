@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState } from "react";
+import type { ReactNode } from "react";
 import { AddItemModal } from "./components/AddItemModal/AddItemModal";
 import { Button } from "./components/ui/Button/Button";
 
@@ -9,8 +10,11 @@ import { Toolbar } from "./components/Toolbar/Toolbar";
 import { SearchFilter } from "./components/SearchFilter/SearchFilter";
 import { ItemList } from "./components/ItemList/ItemList";
 import styles from "./App.module.css";
+interface AppProps {
+  readonly account?: ReactNode;
+}
 
-export default function App() {
+export default function App({ account }: AppProps) {
   const [isAddOpen, setIsAddOpen] = useState(false);
   const addButtonRef = useRef<HTMLButtonElement>(null);
   const addTriggerRef = useRef<HTMLButtonElement>(null);
@@ -101,6 +105,7 @@ export default function App() {
             Add item
           </Button>
         </header>
+        {account}
         <output className={styles.savingStatus}>
           {pendingWrites > 0 && persistenceStatus === "ok"
             ? "Saving changes..."

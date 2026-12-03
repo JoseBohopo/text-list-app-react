@@ -3,20 +3,14 @@ import { devtools, persist } from "zustand/middleware";
 import type { PersistStorage } from "zustand/middleware";
 import { createIndexedDbPersistence } from "./indexedDbPersistence";
 import { openListSync } from "./listSync";
-import type { SaveResult } from "./indexedDbStorage";
+import type { ListKey, SaveResult } from "./indexedDbStorage";
 import type { PersistedList } from "./validatePersistedState";
 import { usePersistenceStatus } from "./usePersistenceStatus";
 import { isValidPersistedState } from "./validatePersistedState";
 import type { Item, ListStore } from "./types/useListStore.types";
+import { HISTORY_LIMIT, pushHistory } from "./listHistory";
 
 let nextId = 1;
-
-const snapshot = (s: { items: ListStore["items"]; focusedIndex: number }) => ({
-  items: s.items.map((item) => ({ ...item })),
-  focusedIndex: s.focusedIndex,
-});
-
-const HISTORY_LIMIT = 20;
 
 const STORAGE_NAME = "listStore";
 
@@ -27,7 +21,8 @@ let pendingWrites = 0;
 let refreshPending = false;
 let refreshInProgress = false;
 
-const indexedDb = createIndexedDbPersistence();
+let indexedDb = createIndexedDbPersistence();
+let hydrationStarted = false;
 let syncChannel: ReturnType<typeof openListSync> | undefined;
 
 function warnBeforeUnload(event: BeforeUnloadEvent) {
@@ -81,6 +76,16 @@ async function refreshFromStorage() {
   }
 }
 
+function notifyWrite() {
+  if (!syncChannel || syncFailed) return;
+
+  try {
+    syncChannel.notify();
+  } catch (error) {
+    failSync(error);
+  }
+}
+
 async function runWrite(operation: () => Promise<SaveResult>) {
   if (readFailed || conflictDetected || syncFailed) return;
 
@@ -104,13 +109,7 @@ async function runWrite(operation: () => Promise<SaveResult>) {
       usePersistenceStatus.getState().setStatus("ok");
     }
 
-    if (syncChannel && !syncFailed) {
-      try {
-        syncChannel.notify();
-      } catch (error) {
-        failSync(error);
-      }
-    }
+    notifyWrite();
   } catch (error) {
     if (!readFailed && !conflictDetected && !syncFailed) {
       usePersistenceStatus.getState().setStatus("write-error");
@@ -128,15 +127,14 @@ async function runWrite(operation: () => Promise<SaveResult>) {
 }
 
 const storage: PersistStorage<PersistedList["state"]> = {
-  getItem: (name) => indexedDb.storage.getItem(name),
+  getItem: (name) => {
+    hydrationStarted = true;
+    return indexedDb.storage.getItem(name);
+  },
   setItem: (name, value) =>
     runWrite(() => indexedDb.storage.setItem(name, value)),
   removeItem: (name) => runWrite(() => indexedDb.storage.removeItem(name)),
 };
-
-const pushHistory = (
-  s: Pick<ListStore, "items" | "focusedIndex" | "history">
-) => [...s.history.slice(-(HISTORY_LIMIT - 1)), snapshot(s)];
 
 const calcFocusIndex = (newItems: ListStore["items"], currentIndex: number) => {
   if (newItems.length === 0) return -1;
@@ -497,6 +495,87 @@ export const useListStore = create<ListStore>()(
     { name: "ListStore" }
   )
 );
+
+export function configureInitialWorkspace(key: ListKey): void {
+  if (
+    hydrationStarted ||
+    pendingWrites > 0 ||
+    indexedDb.hasUnsettledWork() ||
+    usePersistenceStatus.getState().status !== "ok"
+  ) {
+    throw new Error("Cannot change task workspace after initialization");
+  }
+
+  const nextPersistence = createIndexedDbPersistence(key);
+  const nextChannel =
+    typeof window === "undefined"
+      ? undefined
+      : openListSync(requestRefresh, failSync, key);
+
+  syncChannel?.close();
+  syncChannel = nextChannel;
+  indexedDb = nextPersistence;
+  refreshPending = false;
+}
+
+let initialWorkspace: { key: ListKey; promise: Promise<void> } | undefined;
+
+function waitForInitialHydration(): Promise<void> {
+  return new Promise((resolve, reject) => {
+    function check() {
+      if (usePersistenceStatus.getState().status === "read-error") {
+        cleanup();
+        reject(new Error("Could not load the task workspace"));
+      } else if (useListStore.persist.hasHydrated()) {
+        cleanup();
+        resolve();
+      }
+    }
+
+    function cleanup() {
+      stopHydration();
+      stopStatus();
+    }
+
+    const stopHydration = useListStore.persist.onFinishHydration(check);
+    const stopStatus = usePersistenceStatus.subscribe(check);
+
+    check();
+  });
+}
+
+export function initializeWorkspace(key: ListKey): Promise<void> {
+  if (initialWorkspace) {
+    if (initialWorkspace.key !== key) {
+      return Promise.reject(
+        new Error("A different task workspace has already been selected")
+      );
+    }
+
+    return initialWorkspace.promise;
+  }
+
+  const promise = Promise.resolve()
+    .then(() => {
+      configureInitialWorkspace(key);
+      return useListStore.persist.rehydrate();
+    })
+    .then(() => waitForInitialHydration());
+
+  initialWorkspace = { key, promise };
+  return promise;
+}
+
+export function hasUnsettledWorkspace(): boolean {
+  return (
+    !useListStore.persist.hasHydrated() ||
+    pendingWrites > 0 ||
+    refreshPending ||
+    refreshInProgress ||
+    indexedDb.hasUnsettledWork() ||
+    usePersistenceStatus.getState().status !== "ok"
+  );
+}
 
 if (typeof window !== "undefined") {
   try {

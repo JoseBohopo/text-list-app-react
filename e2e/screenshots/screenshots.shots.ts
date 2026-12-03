@@ -62,7 +62,9 @@ function buildSavedState() {
 
 async function seed(page: Page) {
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: "No items yet" })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "No items yet" })
+  ).toBeVisible();
   await seedStoredList(page, buildSavedState());
 }
 

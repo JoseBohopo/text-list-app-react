@@ -1,6 +1,7 @@
-import { createListWriter, readList } from "./indexedDbStorage";
+import { createListWriter, LIST_KEY, readList } from "./indexedDbStorage";
+import type { ListKey } from "./indexedDbStorage";
 
-export function createIndexedDbSession() {
+export function createIndexedDbSession(key: ListKey = LIST_KEY) {
   let writer: ReturnType<typeof createListWriter> | undefined;
   let generation = 0;
   let pending = 0;
@@ -9,7 +10,7 @@ export function createIndexedDbSession() {
   async function read() {
     const startedAt = generation;
     const eligible = pending === 0 && !unsaved;
-    const record = await readList();
+    const record = await readList(key);
 
     return { startedAt, eligible, record };
   }
@@ -24,7 +25,7 @@ export function createIndexedDbSession() {
       return false;
     }
 
-    writer = createListWriter(candidate.record?.revision ?? null);
+    writer = createListWriter(candidate.record?.revision ?? null, key);
     generation += 1;
     return true;
   }
@@ -52,5 +53,9 @@ export function createIndexedDbSession() {
     }
   }
 
-  return { read, adopt, save };
+  function hasUnsettledWork() {
+    return pending > 0 || unsaved;
+  }
+
+  return { read, adopt, save, hasUnsettledWork };
 }
