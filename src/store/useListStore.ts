@@ -376,6 +376,16 @@ export const useListStore = create<ListStore>()(
             false,
             "updateItem"
           ),
+        updateItemIfUnchanged: (expected, updates) => {
+          const current = get().items.find((item) => item.id === expected.id);
+
+          if (!current || !isSameItem(current, expected)) {
+            return false;
+          }
+
+          get().updateItem(expected.id, updates);
+          return true;
+        },
 
         setFilters: (newFilters) =>
           set(

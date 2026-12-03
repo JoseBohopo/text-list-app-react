@@ -173,6 +173,58 @@ describe("updateItem", () => {
   });
 });
 
+describe("updateItemIfUnchanged", () => {
+  it("updates an unchanged task and preserves unrelated changes", () => {
+    useListStore.getState().addItem("First");
+    useListStore.getState().addItem("Second");
+
+    const [first, second] = useListStore.getState().items;
+    useListStore.getState().updateItem(second.id, { text: "Other change" });
+
+    expect(
+      useListStore.getState().updateItemIfUnchanged(first, { text: "My edit" })
+    ).toBe(true);
+
+    expect(useListStore.getState().items.map((item) => item.text)).toEqual([
+      "My edit",
+      "Other change",
+    ]);
+
+    expect(useListStore.getState().undo()).toBe(true);
+    expect(useListStore.getState().items.map((item) => item.text)).toEqual([
+      "First",
+      "Other change",
+    ]);
+  });
+
+  it.each(["changed", "completed", "removed"] as const)(
+    "rejects an edit when the original task was %s",
+    (change) => {
+      useListStore.getState().addItem("Original");
+      const original = useListStore.getState().items[0];
+
+      if (change === "changed") {
+        useListStore.getState().updateItem(original.id, { text: "Newer" });
+      } else if (change === "completed") {
+        useListStore.getState().completedItem(original.id);
+      } else {
+        useListStore.getState().removeItem(original.id);
+      }
+
+      const { items, history } = useListStore.getState();
+
+      expect(
+        useListStore.getState().updateItemIfUnchanged(original, {
+          text: "My edit",
+        })
+      ).toBe(false);
+
+      expect(useListStore.getState().items).toEqual(items);
+      expect(useListStore.getState().history).toBe(history);
+    }
+  );
+});
+
 describe("removeSelected", () => {
   it("removes selected items and resets focusedIndex", () => {
     useListStore.getState().addItem("a");

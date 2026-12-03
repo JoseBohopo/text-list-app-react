@@ -822,4 +822,57 @@ describe("ItemList", () => {
       screen.getByRole("button", { name: /^select work two\b/i })
     ).toHaveFocus();
   });
+
+  it.each(["deleted", "filtered out"] as const)(
+    "preserves the edit draft when the task is %s",
+    async (change) => {
+      const user = userEvent.setup();
+      const first = useListStore
+        .getState()
+        .items.find((item) => item.text === "first");
+      if (!first) throw new Error("Task not found");
+
+      if (change === "deleted") {
+        const second = useListStore
+          .getState()
+          .items.find((item) => item.text === "second");
+        if (!second) throw new Error("Task not found");
+        useListStore.getState().removeItem(second.id);
+      } else {
+        useListStore.getState().setFilters({ search: "first" });
+      }
+
+      render(<ItemList onAddItem={vi.fn()} />);
+
+      await user.click(screen.getByRole("button", { name: "Edit first" }));
+      const input = screen.getByLabelText("Item name");
+      await user.clear(input);
+      await user.type(input, "My draft");
+
+      act(() => {
+        if (change === "deleted") {
+          useListStore.getState().removeItem(first.id);
+        } else {
+          useListStore.getState().updateItem(first.id, {
+            text: "Changed elsewhere",
+          });
+        }
+      });
+
+      const dialog = screen.getByRole("dialog");
+      expect(within(dialog).getByLabelText("Item name")).toHaveValue(
+        "My draft"
+      );
+
+      await user.click(
+        within(dialog).getByRole("button", { name: "Save changes" })
+      );
+      expect(within(dialog).getByRole("alert")).toHaveTextContent(
+        "This task changed or was deleted"
+      );
+      expect(within(dialog).getByLabelText("Item name")).toHaveValue(
+        "My draft"
+      );
+    }
+  );
 });

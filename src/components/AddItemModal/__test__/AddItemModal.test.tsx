@@ -167,4 +167,51 @@ describe("AddItemModal", () => {
     );
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
+
+  it.each(["changed", "removed"] as const)(
+    "preserves the draft when the task was %s",
+    async (change) => {
+      const user = userEvent.setup();
+      const onClose = vi.fn();
+
+      useListStore.getState().addItem("Original");
+      const original = useListStore.getState().items[0];
+
+      render(
+        <AddItemModal
+          isOpen
+          item={original}
+          onClose={onClose}
+          triggerRef={createRef<HTMLButtonElement>()}
+        />
+      );
+
+      const name = screen.getByLabelText("Item name");
+      await user.clear(name);
+      await user.type(name, "My draft");
+      await user.selectOptions(screen.getByLabelText("Priority"), "high");
+
+      act(() => {
+        if (change === "changed") {
+          useListStore.getState().updateItem(original.id, { text: "Newer" });
+        } else {
+          useListStore.getState().removeItem(original.id);
+        }
+      });
+
+      await user.click(screen.getByRole("button", { name: "Save changes" }));
+
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "This task changed or was deleted"
+      );
+      expect(name).toHaveValue("My draft");
+      expect(name).toHaveFocus();
+      expect(screen.getByLabelText("Priority")).toHaveValue("high");
+      expect(onClose).not.toHaveBeenCalled();
+
+      expect(useListStore.getState().items.map((item) => item.text)).toEqual(
+        change === "changed" ? ["Newer"] : []
+      );
+    }
+  );
 });
