@@ -1,6 +1,16 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { IDBFactory } from "fake-indexeddb";
+import { usePersistenceStatus } from "../../../store/usePersistenceStatus";
 import userEvent from "@testing-library/user-event";
-import { describe, it, expect, beforeEach, vi, afterEach } from "vitest";
+import {
+  describe,
+  it,
+  expect,
+  beforeEach,
+  beforeAll,
+  vi,
+  afterEach,
+} from "vitest";
 import { ItemList } from "../ItemList";
 import { useListStore } from "../../../store/useListStore";
 
@@ -15,18 +25,36 @@ class PassiveIntersectionObserver {
   disconnect = vi.fn();
 }
 
+const database = new IDBFactory();
+
+beforeAll(async () => {
+  vi.stubGlobal("indexedDB", database);
+  await useListStore.persist.rehydrate();
+  expect(usePersistenceStatus.getState().status).toBe("ok");
+});
+
 beforeEach(() => {
+  vi.stubGlobal("indexedDB", database);
   useListStore.getState().reset();
   useListStore.getState().addItem("first");
   useListStore.getState().addItem("second");
 });
 
-afterEach(() => {
+afterEach(async () => {
   vi.useRealTimers();
   vi.restoreAllMocks();
-  vi.unstubAllGlobals();
-});
 
+  try {
+    await act(async () => {
+      await vi.waitFor(() => {
+        expect(usePersistenceStatus.getState().pendingWrites).toBe(0);
+        expect(usePersistenceStatus.getState().status).toBe("ok");
+      });
+    });
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
 describe("ItemList", () => {
   it("renders all items", () => {
     render(<ItemList onAddItem={vi.fn()} />);
@@ -364,7 +392,7 @@ describe("ItemList", () => {
     render(<ItemList onAddItem={vi.fn()} />);
     const task = screen.getByRole("button", { name: /^complete first\b/i });
 
-    task.focus();
+    act(() => task.focus());
     await userEvent.keyboard("{Enter}");
 
     expect(useListStore.getState().items[0].completed).toBe(true);
@@ -627,7 +655,7 @@ describe("ItemList", () => {
     expect(screen.getAllByRole("listitem")).toHaveLength(20);
 
     const task = screen.getByRole("button", { name: "Complete Task 1" });
-    task.focus();
+    act(() => task.focus());
     await user.keyboard("{Enter}");
 
     expect(task).toHaveFocus();
@@ -753,7 +781,7 @@ describe("ItemList", () => {
     useListStore.getState().setFilters({ showCompleted: false });
     render(<ItemList onAddItem={vi.fn()} />);
 
-    screen.getByRole("button", { name: "Complete first" }).focus();
+    act(() => screen.getByRole("button", { name: "Complete first" }).focus());
     await user.keyboard("{Enter}");
 
     expect(screen.getByRole("button", { name: "Select second" })).toHaveFocus();
@@ -767,7 +795,7 @@ describe("ItemList", () => {
     });
     render(<ItemList onAddItem={vi.fn()} />);
 
-    screen.getByRole("button", { name: "Complete first" }).focus();
+    act(() => screen.getByRole("button", { name: "Complete first" }).focus());
     await user.keyboard("{Enter}");
 
     expect(screen.getByRole("status")).toHaveFocus();
@@ -779,7 +807,9 @@ describe("ItemList", () => {
     useListStore.getState().setFilters({ search: "work" });
 
     render(<ItemList onAddItem={vi.fn()} />);
-    screen.getByRole("button", { name: /^select work one\b/i }).focus();
+    act(() =>
+      screen.getByRole("button", { name: /^select work one\b/i }).focus()
+    );
 
     await userEvent.keyboard("{ArrowDown}");
     expect(
