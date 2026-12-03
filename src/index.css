@@ -49,7 +49,7 @@ body {
     "Segoe UI",
     sans-serif;
   color: var(--text);
-  background: linear-gradient(135deg, #bcd1fa 0%, #d7e7fc 100%);
+  background: var(--bg);
 }
 
 .sr-only {

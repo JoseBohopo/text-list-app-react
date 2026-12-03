@@ -21,7 +21,11 @@ deleting the originals. The request is persisted and processed before the
 account workspace is hydrated. The copy transaction checks revisions and
 records the operation so that retrying it does not duplicate tasks.
 
-If the lists changed, the user must cancel and choose again. Other copy
+After the account workspace loads, the app finalizes the pending request
+automatically before showing success. If finalization fails, Retry reloads
+the page so the confirmed copy can be recovered safely.
+
+If the lists changed, the user must cancel and choose again. Other processing
 errors allow retrying or cancelling; the interface warns that a copy may
 already have completed.
 

@@ -51,3 +51,59 @@ test("the list screen changes after each action", async ({ page }) => {
   await expect(item).toContainText("Completed");
   await expect(remove).toBeEnabled();
 });
+
+test("applies the saved dark theme before the app loads", async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem("theme", "dark");
+  });
+
+  await page.route("**/*.js", (route) => route.abort());
+  await page.goto("/");
+
+  await expect(page.locator("#root")).toBeEmpty();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await expect(page.locator("body")).toHaveCSS(
+    "background-color",
+    "rgb(15, 23, 42)"
+  );
+});
+
+for (const scenario of [
+  {
+    name: "saved light theme overrides dark system preference",
+    savedTheme: "light",
+    expectedTheme: "light",
+    background: "rgb(255, 255, 255)",
+  },
+  {
+    name: "dark system preference applies without a saved theme",
+    savedTheme: null,
+    expectedTheme: "dark",
+    background: "rgb(15, 23, 42)",
+  },
+] as const) {
+  test(scenario.name, async ({ page }) => {
+    await page.emulateMedia({ colorScheme: "dark" });
+
+    await page.addInitScript((savedTheme) => {
+      if (savedTheme === null) {
+        localStorage.removeItem("theme");
+      } else {
+        localStorage.setItem("theme", savedTheme);
+      }
+    }, scenario.savedTheme);
+
+    await page.route("**/*.js", (route) => route.abort());
+    await page.goto("/");
+
+    await expect(page.locator("#root")).toBeEmpty();
+    await expect(page.locator("html")).toHaveAttribute(
+      "data-theme",
+      scenario.expectedTheme
+    );
+    await expect(page.locator("body")).toHaveCSS(
+      "background-color",
+      scenario.background
+    );
+  });
+}

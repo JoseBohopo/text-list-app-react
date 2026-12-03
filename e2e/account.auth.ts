@@ -61,6 +61,33 @@ test("keeps guest and account tasks separate across reloads", async ({
     });
   });
 
+  await page.addInitScript(() => {
+    const deleteMethod: unknown = Object.getOwnPropertyDescriptor(
+      IDBObjectStore.prototype,
+      "delete"
+    )?.value;
+
+    if (typeof deleteMethod !== "function") {
+      throw new TypeError("IndexedDB delete method unavailable");
+    }
+
+    const originalDelete = deleteMethod as IDBObjectStore["delete"];
+    IDBObjectStore.prototype.delete = function (
+      this: IDBObjectStore,
+      key: IDBValidKey | IDBKeyRange
+    ) {
+      if (
+        key === "copy-pending:account:user-1" &&
+        localStorage.getItem("test-fail-finalization") === "1"
+      ) {
+        localStorage.removeItem("test-fail-finalization");
+        throw new Error("Simulated finalization failure");
+      }
+
+      return originalDelete.call(this, key);
+    };
+  });
+
   await page.goto("/");
   await addTask(page, "Guest task");
   await addTask(page, "Another guest task");
@@ -109,8 +136,29 @@ test("keeps guest and account tasks separate across reloads", async ({
   await expect(
     page.getByRole("button", { name: "Select Another guest task" })
   ).toBeVisible();
-  await page.getByRole("button", { name: "Dismiss" }).click();
-  await expect(page.getByText("Guest tasks copied.")).toBeHidden();
+
+  await page.getByRole("button", { name: "Choose tasks" }).click();
+
+  const secondDialog = page.getByRole("dialog");
+  await secondDialog.getByRole("checkbox", { name: /^Guest task/ }).check();
+
+  await page.evaluate(() => {
+    localStorage.setItem("test-fail-finalization", "1");
+  });
+
+  await secondDialog.getByRole("button", { name: "Copy 1 tasks" }).click();
+
+  await expect(page.getByRole("alert")).toContainText(
+    "Could not finish copying"
+  );
+  expect(await readStoredList(page, "account:user-1")).toContain("Guest task");
+
+  await page.getByRole("button", { name: "Retry" }).click();
+
+  await expect(page.getByText("Guest tasks copied.")).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Select Guest task", exact: true })
+  ).toHaveCount(1);
 
   await page.reload();
 
@@ -122,7 +170,7 @@ test("keeps guest and account tasks separate across reloads", async ({
   ).toBeVisible();
   await expect(
     page.getByRole("button", { name: "Select Guest task" })
-  ).toBeHidden();
+  ).toBeVisible();
 
   await page.getByRole("button", { name: "Sign out" }).click();
   await expect(
