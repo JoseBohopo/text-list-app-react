@@ -23,7 +23,7 @@ export function AddItemModal({ item, isOpen, onClose, triggerRef }: Props) {
   const inputRef = useRef<HTMLInputElement>(null);
   const modalRef = useRef<HTMLDialogElement>(null);
 
-  const { addItem, updateItem } = useListStore();
+  const { addItem, updateItemIfUnchanged } = useListStore();
   const [error, setError] = useState<string | null>(null);
   const [priority, setPriority] = useState<Priority>(
     item?.priority ?? "medium"
@@ -59,7 +59,7 @@ export function AddItemModal({ item, isOpen, onClose, triggerRef }: Props) {
     };
   }, [isOpen]);
 
-  function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
+  function handleSubmit(e: React.SubmitEvent<HTMLFormElement>) {
     e.preventDefault();
 
     const value = inputRef.current?.value.trim() ?? "";
@@ -73,12 +73,20 @@ export function AddItemModal({ item, isOpen, onClose, triggerRef }: Props) {
 
     setError(null);
     if (item) {
-      updateItem(item.id, {
+      const updated = updateItemIfUnchanged(item, {
         text: value,
         priority,
         category,
         dueDate: dueDate || undefined,
       });
+
+      if (!updated) {
+        setError(
+          "This task changed or was deleted. Copy your changes, then cancel and reopen it."
+        );
+        inputRef.current?.focus();
+        return;
+      }
     } else {
       addItem(value, priority, category, dueDate || undefined);
     }

@@ -52,6 +52,10 @@ export interface ListStore {
     id: number,
     updates: Partial<Pick<Item, "text" | "priority" | "category" | "dueDate">>
   ) => void;
+  updateItemIfUnchanged: (
+    expected: Item,
+    updates: Partial<Pick<Item, "text" | "priority" | "category" | "dueDate">>
+  ) => boolean;
   completedItem: (id: number) => void;
   completeAfterSelectionClick: (id: number, firstSnapshot: Snapshot) => boolean;
   setFilters: (filters: Partial<FilterState>) => void;

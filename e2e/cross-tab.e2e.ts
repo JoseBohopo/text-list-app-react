@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { addTask, readStoredList } from "./helpers";
+import { isValidPersistedState } from "../src/store/validatePersistedState";
 
 test("syncs task changes between tabs", async ({ page }) => {
   await page.goto("/");
@@ -271,4 +272,86 @@ test("protects simultaneous changes from two tabs", async ({ page }) => {
   const saved = await readStoredList(page);
   expect(saved).toContain(savedTask);
   expect(saved).not.toContain(unsavedTask);
+});
+
+test("preserves an edit draft when another tab changes the task", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await addTask(page, "Shared task");
+
+  await expect
+    .poll(async () => (await readStoredList(page))?.includes("Shared task"))
+    .toBe(true);
+
+  const secondTab = await page.context().newPage();
+  await secondTab.goto("/");
+
+  await page.getByRole("button", { name: "Edit Shared task" }).click();
+  const firstDialog = page.getByRole("dialog");
+  await firstDialog.getByLabel("Item name").fill("My draft");
+
+  await secondTab.getByRole("button", { name: "Edit Shared task" }).click();
+  const secondDialog = secondTab.getByRole("dialog");
+  await secondDialog.getByLabel("Item name").fill("Changed elsewhere");
+  await secondDialog.getByRole("button", { name: "Save changes" }).click();
+
+  await expect(
+    page.locator("li[data-task-id]").filter({ hasText: "Changed elsewhere" })
+  ).toHaveCount(1);
+
+  await firstDialog.getByRole("button", { name: "Save changes" }).click();
+
+  await expect(firstDialog.getByRole("alert")).toContainText(
+    "This task changed or was deleted"
+  );
+  await expect(firstDialog.getByLabel("Item name")).toHaveValue("My draft");
+
+  expect(await readStoredList(page)).toContain("Changed elsewhere");
+  expect(await readStoredList(page)).not.toContain("My draft");
+});
+
+test("preserves an edit draft when another tab deletes the last task", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await addTask(page, "Shared task");
+
+  await expect
+    .poll(async () => (await readStoredList(page))?.includes("Shared task"))
+    .toBe(true);
+
+  const secondTab = await page.context().newPage();
+  await secondTab.goto("/");
+
+  await page.getByRole("button", { name: "Edit Shared task" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Item name").fill("My draft");
+
+  await secondTab
+    .getByRole("checkbox", { name: "Select Shared task for deletion" })
+    .check();
+  await secondTab.getByRole("button", { name: "Delete selected item" }).click();
+
+  await expect(page.getByText("No items yet")).toBeAttached();
+  await expect(dialog.getByLabel("Item name")).toHaveValue("My draft");
+
+  await dialog.getByRole("button", { name: "Save changes" }).click();
+  await expect(dialog.getByRole("alert")).toContainText(
+    "This task changed or was deleted"
+  );
+  await expect(dialog.getByLabel("Item name")).toHaveValue("My draft");
+  await expect
+    .poll(async () => {
+      const saved = await readStoredList(page);
+      if (saved === null) return null;
+
+      const parsed: unknown = JSON.parse(saved);
+      if (!isValidPersistedState(parsed)) {
+        throw new Error("Invalid persisted list");
+      }
+
+      return parsed.state.items.map((item) => item.text);
+    })
+    .toEqual([]);
 });

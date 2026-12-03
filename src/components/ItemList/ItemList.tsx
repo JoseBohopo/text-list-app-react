@@ -231,18 +231,6 @@ export function ItemList({ onAddItem }: Props) {
     };
   }, [visibleCount, orderedItems.length]);
 
-  if (items.length === 0) {
-    return <EmptyState onAddItem={onAddItem} />;
-  }
-
-  if (orderedItems.length === 0) {
-    return (
-      <output ref={noResultsRef} tabIndex={-1}>
-        No tasks match the current filters.
-      </output>
-    );
-  }
-
   function handleTaskClick(id: number, detail: number) {
     setInteractionError(null);
 
@@ -280,8 +268,7 @@ export function ItemList({ onAddItem }: Props) {
     firstClickRef.current = null;
 
     if (
-      !firstClick ||
-      firstClick.id !== id ||
+      firstClick?.id !== id ||
       !completeAfterSelectionClick(id, firstClick.snapshot)
     ) {
       setInteractionError("Could not complete the task. Please try again.");
@@ -302,152 +289,178 @@ export function ItemList({ onAddItem }: Props) {
 
   return (
     <>
-      {interactionError && <p role="alert">{interactionError}</p>}
-      <ul
-        id="list"
-        ref={listRef}
-        className={styles.list}
-        aria-label="List of elements"
-      >
-        {visibleItems.map((item, index) => {
-          const status = getTaskStatus(item, today);
+      {items.length === 0 && <EmptyState onAddItem={onAddItem} />}
 
-          return (
-            <li
-              key={item.id}
-              className={`${status === "Overdue" ? styles.overdue : ""}
+      {items.length > 0 && orderedItems.length === 0 && (
+        <output ref={noResultsRef} tabIndex={-1}>
+          No tasks match the current filters.
+        </output>
+      )}
+
+      {items.length > 0 && orderedItems.length > 0 && (
+        <>
+          {interactionError && <p role="alert">{interactionError}</p>}
+          <ul
+            id="list"
+            ref={listRef}
+            className={styles.list}
+            aria-label="List of elements"
+          >
+            {visibleItems.map((item, index) => {
+              const status = getTaskStatus(item, today);
+              const priorityClass = styles[`priority-${item.priority}`];
+              const categoryClass = styles[`cat-${item.category}`];
+              const descriptionIds = [
+                `task-status-${item.id}`,
+                `task-category-${item.id}`,
+              ];
+
+              if (item.dueDate) {
+                descriptionIds.push(`task-date-${item.id}`);
+              }
+
+              return (
+                <li
+                  key={item.id}
+                  className={`${status === "Overdue" ? styles.overdue : ""}
           ${styles.item}
           ${item.selected ? styles.selected : ""}
-          ${styles[`priority-${item.priority}`]}
+          ${priorityClass}
           ${item.completed ? styles.completed : ""}
         `}
-              data-task-id={item.id}
-              onPointerDown={swipe.onPointerDown}
-              onPointerMove={swipe.onPointerMove}
-              onPointerUp={swipe.onPointerUp}
-              onPointerCancel={swipe.onPointerCancel}
-              onClickCapture={swipe.onClickCapture}
-            >
-              <div
-                className={styles.swipeAction}
-                data-action={
-                  swipe.activeTaskId === item.id ? swipe.action : undefined
-                }
-                aria-hidden="true"
-              >
-                {swipe.activeTaskId === item.id && swipe.action
-                  ? swipe.action === "complete"
-                    ? "Complete"
-                    : "Delete"
-                  : null}
-              </div>
-
-              <div
-                className={styles.swipeContent}
-                data-swiping={
-                  swipe.activeTaskId === item.id && swipe.action !== null
-                }
-                style={{
-                  transform:
-                    swipe.activeTaskId === item.id
-                      ? `translateX(${swipe.offsetX}px)`
-                      : undefined,
-                }}
-              >
-                <input
-                  type="checkbox"
-                  className={styles.selectControl}
-                  aria-label={`Select ${item.text} for deletion`}
-                  checked={item.selected}
-                  onChange={() => toggleItem(item.id)}
-                />
-
-                <button
-                  type="button"
-                  className={styles.taskControl}
-                  data-task-control
-                  data-id={item.id}
-                  aria-pressed={item.selected}
-                  aria-label={`Select ${item.text}`}
-                  aria-describedby={`task-status-${item.id} task-category-${item.id}${item.dueDate ? ` task-date-${item.id}` : ""}`}
-                  onFocus={() => {
-                    setFocusIndex(index);
-                    if (pinnedId !== null && pinnedId !== item.id) {
-                      setPinnedId(null);
-                    }
-                  }}
-                  onClick={(event) => handleTaskClick(item.id, event.detail)}
-                  onDoubleClick={() => handleTaskDoubleClick(item.id)}
+                  data-task-id={item.id}
+                  onPointerDown={swipe.onPointerDown}
+                  onPointerMove={swipe.onPointerMove}
+                  onPointerUp={swipe.onPointerUp}
+                  onPointerCancel={swipe.onPointerCancel}
+                  onClickCapture={swipe.onClickCapture}
                 >
-                  <span className={styles.itemContent}>
-                    <span className={styles.itemText}>{item.text}</span>
-                    <span className={styles.itemMeta}>
-                      <span
-                        id={`task-status-${item.id}`}
-                        className={styles.taskStatus}
-                      >
-                        {status}
-                      </span>
-                      <span
-                        id={`task-category-${item.id}`}
-                        className={`${styles.badge} ${styles[`cat-${item.category}`]}`}
-                      >
-                        {item.category}
-                      </span>
-                      {item.dueDate && (
-                        <span
-                          id={`task-date-${item.id}`}
-                          className={styles.dueDate}
-                        >
-                          {new Date(item.dueDate).toLocaleDateString(
-                            undefined,
-                            {
-                              timeZone: "UTC",
-                            }
+                  <div
+                    className={styles.swipeAction}
+                    data-action={
+                      swipe.activeTaskId === item.id ? swipe.action : undefined
+                    }
+                    aria-hidden="true"
+                  >
+                    {swipe.activeTaskId === item.id &&
+                      swipe.action !== null &&
+                      (swipe.action === "complete" ? "Complete" : "Delete")}
+                  </div>
+
+                  <div
+                    className={styles.swipeContent}
+                    data-swiping={
+                      swipe.activeTaskId === item.id && swipe.action !== null
+                    }
+                    style={{
+                      transform:
+                        swipe.activeTaskId === item.id
+                          ? `translateX(${swipe.offsetX}px)`
+                          : undefined,
+                    }}
+                  >
+                    <input
+                      type="checkbox"
+                      className={styles.selectControl}
+                      aria-label={`Select ${item.text} for deletion`}
+                      checked={item.selected}
+                      onChange={() => toggleItem(item.id)}
+                    />
+
+                    <button
+                      type="button"
+                      className={styles.taskControl}
+                      data-task-control
+                      data-id={item.id}
+                      aria-pressed={item.selected}
+                      aria-label={`Select ${item.text}`}
+                      aria-describedby={descriptionIds.join(" ")}
+                      onFocus={() => {
+                        setFocusIndex(index);
+                        if (pinnedId !== null && pinnedId !== item.id) {
+                          setPinnedId(null);
+                        }
+                      }}
+                      onClick={(event) =>
+                        handleTaskClick(item.id, event.detail)
+                      }
+                      onDoubleClick={() => handleTaskDoubleClick(item.id)}
+                    >
+                      <span className={styles.itemContent}>
+                        <span className={styles.itemText}>{item.text}</span>
+                        <span className={styles.itemMeta}>
+                          <span
+                            id={`task-status-${item.id}`}
+                            className={styles.taskStatus}
+                          >
+                            {status}
+                          </span>
+                          <span
+                            id={`task-category-${item.id}`}
+                            className={`${styles.badge} ${categoryClass}`}
+                          >
+                            {item.category}
+                          </span>
+                          {item.dueDate && (
+                            <span
+                              id={`task-date-${item.id}`}
+                              className={styles.dueDate}
+                            >
+                              {new Date(item.dueDate).toLocaleDateString(
+                                undefined,
+                                {
+                                  timeZone: "UTC",
+                                }
+                              )}
+                            </span>
                           )}
                         </span>
-                      )}
-                    </span>
-                  </span>
-                </button>
+                      </span>
+                    </button>
 
-                <button
-                  type="button"
-                  className={styles.completeControl}
-                  data-complete-id={item.id}
-                  aria-label={`Complete ${item.text}`}
-                  aria-pressed={item.completed}
-                  onFocus={() => setFocusIndex(index)}
-                  onClick={() => handleCompleteClick(item.id)}
-                >
-                  <span className={styles.itemIndicator} aria-hidden="true" />
-                </button>
+                    <button
+                      type="button"
+                      className={styles.completeControl}
+                      data-complete-id={item.id}
+                      aria-label={`Complete ${item.text}`}
+                      aria-pressed={item.completed}
+                      onFocus={() => setFocusIndex(index)}
+                      onClick={() => handleCompleteClick(item.id)}
+                    >
+                      <span
+                        className={styles.itemIndicator}
+                        aria-hidden="true"
+                      />
+                    </button>
 
-                <Button
-                  type="button"
-                  variant="secondary"
-                  aria-label={`Edit ${item.text}`}
-                  onClick={(event) => {
-                    editTriggerRef.current = event.currentTarget;
-                    setEditingItem(item);
-                  }}
-                >
-                  Edit
-                </Button>
-              </div>
-            </li>
-          );
-        })}
-      </ul>
-      <output className={styles.srOnly}>
-        Showing {visibleItems.length} of {orderedItems.length} tasks
-      </output>
-      {supportsIntersectionObserver && visibleCount < orderedItems.length && (
-        <div
-          ref={loadMoreRef}
-          className={styles.loadSentinel}
-          aria-hidden="true"
-        />
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      aria-label={`Edit ${item.text}`}
+                      onClick={(event) => {
+                        editTriggerRef.current = event.currentTarget;
+                        setEditingItem(item);
+                      }}
+                    >
+                      Edit
+                    </Button>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+          <output className={styles.srOnly}>
+            Showing {visibleItems.length} of {orderedItems.length} tasks
+          </output>
+          {supportsIntersectionObserver &&
+            visibleCount < orderedItems.length && (
+              <div
+                ref={loadMoreRef}
+                className={styles.loadSentinel}
+                aria-hidden="true"
+              />
+            )}
+        </>
       )}
       {editingItem && (
         <AddItemModal
