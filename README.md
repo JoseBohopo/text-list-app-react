@@ -2,7 +2,7 @@
 
 ## Deploy [Text List app](https://text-list-app.netlify.app/)
 
-A accessible list manager built with React, TypeScript, and Zustand. Allows users to manage a list of text items with full keyboard navigation, undo history, and accessible UI patterns.
+An accessible list manager built with React, TypeScript, and Zustand. Allows users to manage a list of text items with full keyboard navigation, undo history, and accessible UI patterns.
 
 ![Task list in dark mode](./docs/screenshots/list-dark.png)
 
@@ -20,7 +20,8 @@ A accessible list manager built with React, TypeScript, and Zustand. Allows user
 - **Double-click a task** to complete or reopen it without changing its selection
 - **Complete tasks** using the circle button; completed tasks remain visible by default
 - **Delete selected items** via the Delete button
-- **Undo** up to 20 recent actions, including adding, selecting, editing, completing, and deleting tasks- **Keyboard navigation** — Arrow keys, Home, End, Enter, Space, all supported
+- **Undo** up to 20 recent actions, including adding, selecting, editing, completing, and deleting tasks
+- **Keyboard navigation** — Arrow keys, Home, End, Enter, Space, all supported
 - **Accessible** — ARIA roles, Keyboard navigation with Tab and arrow keys, focus management, live regions
 - **Portal-based modal** — rendered at the document body level to avoid stacking context issues
 - **Organize tasks** by priority, category, and due date
@@ -30,6 +31,8 @@ A accessible list manager built with React, TypeScript, and Zustand. Allows user
 - **Task status** — pending, completed, or overdue based on the local date
 - **Automatic loading** — tasks appear in batches of 20 while scrolling. If IntersectionObserver is unavailable, all tasks are shown.
 - **Sync across tabs** — changes are synchronized between tabs in the same browser profile. Unsaved changes in a stale tab are preserved in that tab's memory but not saved; the user can discard them and reload the latest data. This does not sync across devices.
+- **Accounts** — sign up and sign in with email and password
+- **Guest task copy** — choose guest tasks to copy into an account workspace
 
 ## Tech Stack
 
@@ -40,41 +43,49 @@ A accessible list manager built with React, TypeScript, and Zustand. Allows user
 - [Vitest](https://vitest.dev/) — unit and component testing
 - [Testing Library](https://testing-library.com/) — component testing utilities
 - [Playwright](https://playwright.dev/) — cross-browser end-to-end testing
+- [Supabase Auth](https://supabase.com/docs/guides/auth) — account authentication
+- IndexedDB — local task persistence
 - CSS Modules — scoped styles
+
+## Accounts and local workspaces
+
+You can manage tasks without signing in. Guest tasks are stored locally in
+the browser. Signing in opens a separate local workspace for that account;
+signing out returns to the guest workspace.
+
+A workspace is a separate set of tasks, filters, and undo history stored in
+IndexedDB. Supabase handles authentication; task data is not stored in
+Supabase or synchronized across devices. Clearing browser data can remove
+local tasks. Workspace separation is not a security boundary against someone
+with access to the same browser profile.
+
+After signing in, you can choose guest tasks to copy into the account workspace.
+The original guest tasks remain unchanged. If the copy fails, the app offers
+recovery; if tasks changed during the operation, cancel and choose again.
 
 ## Project Structure
 
-```
+```text
 src/
-├── main.tsx
-├── App.tsx
-├── store/
-│   ├── useListStore.ts          # Zustand store — all state and actions
-│   └── types/
-│       └── useListStore.types.ts
+├── main.tsx                    # Entry point
+├── AppRoot.tsx                 # Authentication and workspace composition
+├── App.tsx                     # Task interface
 ├── components/
-│   ├── ui/
-│   │   └── Button/
-│   │       ├── Button.tsx
-│   │       └── Button.module.css
-│   ├── ItemList/
-│   │   ├── ItemList.tsx
-│   │   ├── ItemList.module.css
-│   │   └── ItemList.test.tsx
-│   ├── AddItemModal/
-│   │   ├── AddItemModal.tsx
-│   │   ├── AddItemModal.module.css
-│   │   └── AddItemModal.test.tsx
-│   └── Toolbar/
-│       ├── Toolbar.tsx
-│       ├── Toolbar.module.css
-│       └── Toolbar.test.tsx
-├── hooks/
-│   └── useKeyboardNavigation.ts
-├── utils/
-│   └── validation.ts
-└── tests/
-    └── setup.ts
+│   ├── Auth/                   # Accounts, workspace and guest task copy
+│   ├── AddItemModal/           # Add and edit tasks
+│   ├── ItemList/               # Task list and interactions
+│   ├── SearchFilter/           # Search and filters
+│   ├── Toolbar/                # List actions
+│   ├── EmptyState/
+│   └── ui/
+├── hooks/                      # Authentication, navigation and filtering
+├── store/                      # Zustand, IndexedDB, sync and validation
+│   └── types/
+├── utils/                      # Input validation and Supabase client
+└── __test__/                   # Application-level tests
+
+e2e/                            # Playwright tests
+docs/                           # Architecture and screenshots
 ```
 
 ## Getting Started
@@ -92,6 +103,23 @@ cd text-list-app-react
 pnpm install
 ```
 
+### Authentication setup
+
+To enable accounts locally, create a Supabase project with email/password
+authentication enabled. Add the project URL and publishable key to a
+`.env.local` file in the project root:
+
+```env
+VITE_SUPABASE_URL=your_project_url
+VITE_SUPABASE_PUBLISHABLE_KEY=your_publishable_key
+```
+
+Use only the publishable key, never a secret or service-role key. Restart
+the development server after changing these values. Without valid Supabase
+configuration, account access is unavailable, but guest tasks remain local.
+Depending on your Supabase settings, registration may require email
+confirmation.
+
 ### Development
 
 ```bash
@@ -103,23 +131,37 @@ Opens the app at `http://localhost:5173`.
 ### Testing
 
 ```bash
-pnpm test           # watch mode
-pnpm run test:run   # single run (CI)
-pnpm run test:ui    # visual UI
-pnpm run screenshots
+pnpm test                 # watch mode
+pnpm run test:run         # single run
+pnpm run test:run --coverage
+pnpm run test:ui          # visual test runner
 ```
+
+CI requires at least 90% global line coverage.
 
 #### End-to-end tests
 
-pnpm run screenshots
-Playwright tests run against the production build in Chromium, Firefox and WebKit, plus mobile and tablet viewports (Pixel 7, iPhone 13 and iPad). Each screen is checked in its initial state and after an action.
+Install the Playwright browsers once, then run:
 
 ```bash
-npx playwright install chromium firefox webkit   # first time only
+pnpm exec playwright install chromium firefox webkit
 pnpm run test:e2e
+pnpm exec playwright test --config=playwright.auth.config.ts
 ```
 
-They cover adding, editing, selecting, completing, deleting and undoing tasks, search and filters, bulk delete with hidden tasks, theme and persistence, storage warnings, and cross-tab synchronization with stale-tab conflict protection.
+The main suite tests the production build across Chromium, Firefox, WebKit
+and mobile/tablet configurations. The separate authentication suite uses a
+mocked Supabase service; it does not test a real Supabase deployment.
+
+#### Screenshots
+
+Generate the README screenshots separately:
+
+```bash
+pnpm run screenshots
+```
+
+This command writes images to `docs/screenshots/`.
 
 #### Browser support
 
@@ -146,13 +188,20 @@ structure, trade-offs and synchronization limitations.
 
 ## State Management
 
-The list and its filters use a Zustand store. A separate, non-persisted store tracks storage errors:
+Zustand manages the active workspace in memory. A persistence adapter loads
+and saves its state in IndexedDB. A separate, non-persisted store tracks
+persistence status and pending writes.
 
-| State          | Type         | Description                       |
-| -------------- | ------------ | --------------------------------- |
-| `items`        | `Item[]`     | The list of text entries          |
-| `focusedIndex` | `number`     | Which item has keyboard focus     |
-| `history`      | `Snapshot[]` | Stack of previous states for undo |
+| State          | Type          | Description                            |
+| -------------- | ------------- | -------------------------------------- |
+| `items`        | `Item[]`      | Tasks in the active workspace          |
+| `focusedIndex` | `number`      | Index used for keyboard navigation     |
+| `history`      | `Snapshot[]`  | Previous list states for undo          |
+| `filters`      | `FilterState` | Search and filter settings             |
+
+Each workspace has its own IndexedDB record and revision. Writes compare
+the expected revision to prevent stale tabs from overwriting newer data.
+BroadcastChannel notifies other tabs; IndexedDB remains the source of truth.
 
 List changes save snapshots for undo. The 20 most recent snapshots are kept, including after a reload. Older saved histories are trimmed in memory and saved on the next successful write.
 
@@ -176,6 +225,11 @@ is blocked. The warning shows the complete local task list as JSON, including
 tasks hidden by filters. Copy it to a safe place before reloading, then
 reapply any needed changes manually. The copy is not merged or restored
 automatically and does not include undo history.
+
+If an open edit dialog detects that the task has changed or been deleted in
+the current workspace, it keeps the draft open and asks the user to copy it
+before cancelling. Changes not yet synchronized to the tab are handled by
+the storage revision check.
 
 ## Keyboard Shortcuts
 
