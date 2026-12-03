@@ -9,6 +9,22 @@ filters and history locally; it does not synchronize across devices.
 
 ## Decisions
 
+### Account workspaces and guest copy
+
+Supabase Auth identifies the current account. Task data stays in IndexedDB:
+the guest and each account have separate local workspace records. These
+records are not synchronized across devices or protected from someone with
+access to the same browser profile.
+
+Users can select guest tasks to copy into their account workspace without
+deleting the originals. The request is persisted and processed before the
+account workspace is hydrated. The copy transaction checks revisions and
+records the operation so that retrying it does not duplicate tasks.
+
+If the lists changed, the user must cancel and choose again. Other copy
+errors allow retrying or cancelling; the interface warns that a copy may
+already have completed.
+
 ### Local persistence
 
 The app loads IndexedDB asynchronously before rendering the interface.
