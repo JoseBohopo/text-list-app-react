@@ -1,4 +1,9 @@
 .dialog {
+  --search-bg: #f3f4f6;
+  --search-border: #94a3b8;
+  --warning-bg: #fef3c7;
+  --warning-border: #b45309;
+  --warning-text: #713f12;
   width: min(560px, calc(100% - 2rem));
   max-height: calc(100vh - 2rem);
   max-height: calc(100dvh - 2rem);
@@ -11,6 +16,14 @@
   box-shadow: var(--shadow-lg);
 }
 
+:global([data-theme="dark"]) .dialog {
+  --search-bg: #1e293b;
+  --search-border: #64748b;
+  --warning-bg: #422006;
+  --warning-border: #f59e0b;
+  --warning-text: #fef3c7;
+}
+
 .dialog::backdrop {
   background: rgba(20, 24, 45, 0.48);
 }
@@ -20,11 +33,68 @@
   color: var(--text-h);
 }
 
-.selectAll {
+.group {
+  padding: 0.875rem;
+  border: 1px solid var(--border);
+  border-radius: 0.75rem;
+}
+
+.copiedGroup {
+  background: var(--bg-secondary);
+}
+
+.copiedInfo {
+  margin: 0.5rem 0;
+  color: var(--text-muted);
+  font-size: 0.875rem;
+  line-height: 1.4;
+}
+
+.groupHeader {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 0.5rem;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.groupHeader h3 {
+  margin: 0;
+  color: var(--text-h);
+  font-size: 1rem;
+}
+
+.copiedGroup .copiedToggle {
+  display: flex;
+  width: 100%;
+  justify-content: space-between;
+  padding: 0.25rem 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-weight: 600;
+  text-align: left;
+}
+
+.group .taskRow:last-child {
+  border-bottom: 0;
+}
+
+.selectAll {
+  display: grid;
+  gap: 0.4rem;
   margin: 1rem 0;
+}
+
+.selectAll input {
+  width: 100%;
+  min-width: 0;
+  padding: 0.7rem;
+  border: 1px solid var(--search-border);
+  background: var(--search-bg);
+  border-radius: 8px;
+  color: var(--text);
+  font: inherit;
 }
 
 .taskList {
@@ -35,18 +105,84 @@
   list-style: none;
 }
 
-.task {
-  display: flex;
-  align-items: flex-start;
-  gap: 0.75rem;
+.taskList ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.taskList section + section {
+  margin-top: 1.25rem;
+}
+
+.taskList section > button {
+  max-width: 100%;
+  white-space: normal;
+  text-align: left;
+}
+
+.taskRow {
   padding: 0.75rem 0;
   border-bottom: 1px solid var(--border);
 }
 
+.task {
+  display: grid;
+  grid-template-columns: 1.25rem minmax(0, 1fr);
+  align-items: start;
+  gap: 0.75rem;
+}
+
+.taskTextCollapsed {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow: hidden;
+}
+
+.showMore {
+  margin: 0.5rem 0 0 2rem;
+  padding: 0.25rem 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+  font: inherit;
+  cursor: pointer;
+}
+
+.filterWarning {
+  display: block;
+  margin: -0.5rem 0 1rem;
+  padding: 0.5rem;
+  border: 1px solid var(--warning-border);
+  border-left-width: 4px;
+  border-radius: 8px;
+  background: var(--warning-bg);
+  color: var(--warning-text);
+  line-height: 1.4;
+}
+
+.taskContent {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  min-width: 0;
+  gap: 0.35rem 0.75rem;
+}
+
 .taskText {
-  flex: 1;
   min-width: 0;
   overflow-wrap: anywhere;
+}
+
+.taskMeta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
 }
 
 .actions {
@@ -61,4 +197,23 @@
 .dialog button:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 3px;
+}
+
+.copiedBadge {
+  padding: 0.25rem 0.5rem;
+  border-radius: 12px;
+  background: var(--bg-tertiary);
+  color: var(--text);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+@media (max-width: 480px) {
+  .dialog {
+    padding: 1.25rem;
+  }
+
+  .taskContent {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }

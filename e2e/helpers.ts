@@ -30,7 +30,10 @@ export async function addTask(
   await expect(dialog).toBeHidden();
 }
 
-export async function readStoredList(page: Page, key = "listStore"): Promise<string | null> {
+export async function readStoredList(
+  page: Page,
+  key = "listStore"
+): Promise<string | null> {
   return page.evaluate(async (listKey) => {
     const database = await new Promise<IDBDatabase>((resolve, reject) => {
       const request = indexedDB.open("text-list-app", 1);

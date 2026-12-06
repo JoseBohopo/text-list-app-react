@@ -33,12 +33,15 @@ vi.mock("../GuestTasksImport", () => ({
   }: {
     isCopying: boolean;
     error: string | null;
-    onCopy: (revision: number, ids: number[]) => void;
+    onCopy: (revision: number, ids: number[], recopyIds: number[]) => void;
   }) => (
     <>
       {error && <p role="alert">{error}</p>}
-      <button disabled={isCopying} onClick={() => onCopy(7, [2])}>
+      <button disabled={isCopying} onClick={() => onCopy(7, [2], [])}>
         Copy
+      </button>
+      <button disabled={isCopying} onClick={() => onCopy(7, [2], [2])}>
+        Copy again
       </button>
     </>
   ),
@@ -192,4 +195,23 @@ it("does not reload if another tab copied while local work became unsettled", as
     { preserveCopied: true }
   );
   expect(onReload).not.toHaveBeenCalled();
+});
+
+it("includes explicit recopy permission in the request", async () => {
+  const user = userEvent.setup();
+  readList.mockResolvedValue({ revision: 4 });
+  beginGuestCopy.mockResolvedValue({ status: "created" });
+
+  render(<GuestTasksCopy userId="user-1" onReload={vi.fn()} />);
+
+  await user.click(screen.getByRole("button", { name: "Copy again" }));
+
+  expect(beginGuestCopy).toHaveBeenCalledWith({
+    operationId: "11111111-1111-4111-8111-111111111111",
+    accountKey: "account:user-1",
+    guestRevision: 7,
+    accountRevision: 4,
+    selectedIds: [2],
+    recopyIds: [2],
+  });
 });

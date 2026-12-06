@@ -6,6 +6,7 @@ import {
   parseGuestCopyRequest,
   sameGuestCopyRequest,
   type CopyGuestTasksRequest,
+  isAccountKey,
 } from "./guestCopyRequest";
 import {
   guestCopyReceiptKey,
@@ -180,13 +181,61 @@ function parseListValue(value: string | null): PersistedList | null {
 
 type CopyGuestTasksResult =
   | { status: "copied" | "already-copied"; revision: number }
-  | { status: "conflict"; source: "guest" | "account" }
+  | { status: "conflict"; source: "guest" | "account" | "history" }
   | { status: "cancelled" };
 
 function storedListOrNull(value: unknown): StoredList | null {
   if (value === undefined) return null;
   if (!isStoredList(value)) throw new Error("Invalid stored list");
   return value;
+}
+
+function parseGuestCopyHistory(value: unknown): string[] {
+  if (value === undefined) return [];
+  if (!Array.isArray(value)) throw new Error("Invalid copy history");
+
+  const identities: unknown[] = value;
+
+  if (
+    !identities.every(
+      (identity): identity is string =>
+        typeof identity === "string" && identity.length > 0
+    )
+  ) {
+    throw new Error("Invalid copy history");
+  }
+
+  return identities;
+}
+
+function guestCopyHistoryKey(accountKey: ListKey): string {
+  if (!isAccountKey(accountKey)) {
+    throw new Error("Invalid account for copy history");
+  }
+
+  return `copy-history:${accountKey}`;
+}
+
+export async function readGuestCopyHistory(
+  accountKey: ListKey
+): Promise<string[]> {
+  const key = guestCopyHistoryKey(accountKey);
+  const database = await openListDatabase();
+
+  try {
+    const value = await new Promise<unknown>((resolve, reject) => {
+      const transaction = database.transaction(LIST_STORE, "readonly");
+      const request = transaction.objectStore(LIST_STORE).get(key);
+
+      transaction.oncomplete = () => resolve(request.result);
+      transaction.onabort = () =>
+        reject(transaction.error ?? new Error("History read aborted"));
+    });
+
+    return parseGuestCopyHistory(value);
+  } finally {
+    database.close();
+  }
 }
 
 export async function copyGuestTasks(
@@ -203,6 +252,7 @@ export async function copyGuestTasks(
 
   const signature = guestCopySignature(checkedRequest);
   const receiptKey = guestCopyReceiptKey(operationId);
+  const historyKey = guestCopyHistoryKey(accountKey);
   const database = await openListDatabase();
 
   try {
@@ -215,6 +265,7 @@ export async function copyGuestTasks(
       const pendingRequest: IDBRequest<unknown> = store.get(
         guestCopyPendingKey(accountKey)
       );
+      const historyRequest: IDBRequest<unknown> = store.get(historyKey);
       const accountRequest: IDBRequest<unknown> = store.get(accountKey);
 
       let result: CopyGuestTasksResult | undefined;
@@ -274,12 +325,43 @@ export async function copyGuestTasks(
             selectedIds
           );
 
+          const history = new Set(parseGuestCopyHistory(historyRequest.result));
+          const selected = new Set(selectedIds);
+          const allowedRecopies = new Set(checkedRequest.recopyIds ?? []);
+
+          for (const item of guestValue.state.items) {
+            if (
+              selected.has(item.id) &&
+              item.taskIdentity !== undefined &&
+              history.has(item.taskIdentity) &&
+              !allowedRecopies.has(item.id)
+            ) {
+              result = { status: "conflict", source: "history" };
+              return;
+            }
+          }
+          let historyChanged = false;
+
+          for (const item of guestValue.state.items) {
+            if (
+              selected.has(item.id) &&
+              item.taskIdentity !== undefined &&
+              !history.has(item.taskIdentity)
+            ) {
+              history.add(item.taskIdentity);
+              historyChanged = true;
+            }
+          }
+
           const revision = (accountRevision ?? 0) + 1;
           if (!Number.isSafeInteger(revision)) {
             throw new TypeError("List revision limit reached");
           }
 
           store.put({ revision, value: JSON.stringify(copied) }, accountKey);
+          if (historyChanged) {
+            store.put(Array.from(history), historyKey);
+          }
           store.put({ signature, revision }, receiptKey);
           result = { status: "copied", revision };
         } catch (error) {

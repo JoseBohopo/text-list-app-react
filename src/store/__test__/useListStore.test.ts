@@ -308,9 +308,16 @@ describe("combineItems", () => {
       dueDate: "2026-12-03",
     });
 
+    const combinedIdentity = useListStore.getState().items[0].taskIdentity;
+    expect(typeof combinedIdentity).toBe("string");
+    expect(combinedIdentity).not.toBe(original.taskIdentity);
+
     expect(useListStore.getState().undo()).toBe(true);
 
     const restored = useListStore.getState().items;
+    expect(typeof restored[1].taskIdentity).toBe("string");
+    expect(restored[1].taskIdentity).not.toBe(original.taskIdentity);
+    expect(restored[1].taskIdentity).not.toBe(combinedIdentity);
     expect(restored).toHaveLength(2);
     expect(restored[0]).toEqual(original);
     expect(restored[1]).toMatchObject({
@@ -581,4 +588,30 @@ describe("undo", () => {
       open.mockRestore();
     }
   });
+});
+
+it("keeps unique task identities through editing, reload and undo", async () => {
+  useListStore.getState().addItem("First");
+  useListStore.getState().addItem("Second");
+
+  const [first, second] = useListStore.getState().items;
+  const firstIdentity: unknown = Reflect.get(first, "taskIdentity");
+  const secondIdentity: unknown = Reflect.get(second, "taskIdentity");
+
+  expect(typeof firstIdentity).toBe("string");
+  expect(firstIdentity).not.toBe("");
+  expect(secondIdentity).not.toBe(firstIdentity);
+
+  useListStore.getState().updateItem(first.id, { text: "Updated" });
+
+  await restoreSavedListAfterReset();
+
+  expect(Reflect.get(useListStore.getState().items[0], "taskIdentity")).toBe(
+    firstIdentity
+  );
+
+  expect(useListStore.getState().undo()).toBe(true);
+  expect(Reflect.get(useListStore.getState().items[0], "taskIdentity")).toBe(
+    firstIdentity
+  );
 });

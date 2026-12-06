@@ -72,15 +72,14 @@ it("copies all selected tasks into a new account list", () => {
   ]);
 });
 
-it.each([
-  { ids: [] },
-  { ids: [1, 1] },
-  { ids: [1, 999] },
-])("rejects an invalid selection: $ids", ({ ids }) => {
-  expect(() =>
-    prepareGuestTaskCopy(list([task(1, "Guest")]), null, ids)
-  ).toThrow();
-});
+it.each([{ ids: [] }, { ids: [1, 1] }, { ids: [1, 999] }])(
+  "rejects an invalid selection: $ids",
+  ({ ids }) => {
+    expect(() =>
+      prepareGuestTaskCopy(list([task(1, "Guest")]), null, ids)
+    ).toThrow();
+  }
+);
 
 it("rejects a copy when new IDs would exceed the safe integer limit", () => {
   const guest = list([task(1, "Guest")]);
@@ -89,4 +88,21 @@ it("rejects a copy when new IDs would exceed the safe integer limit", () => {
   expect(() => prepareGuestTaskCopy(guest, account, [1])).toThrow(
     "Task ID limit reached"
   );
+});
+
+it("assigns a different identity to each copy", () => {
+  const guest = list([{ ...task(1, "Guest"), taskIdentity: "guest-id" }]);
+
+  const first = prepareGuestTaskCopy(guest, null, [1]);
+  const second = prepareGuestTaskCopy(guest, first, [1]);
+
+  const firstIdentity = first.state.items[0].taskIdentity;
+  const secondIdentity = second.state.items[1].taskIdentity;
+
+  expect(typeof firstIdentity).toBe("string");
+  expect(typeof secondIdentity).toBe("string");
+  expect(firstIdentity).not.toBe("guest-id");
+  expect(secondIdentity).not.toBe("guest-id");
+  expect(secondIdentity).not.toBe(firstIdentity);
+  expect(guest.state.items[0].taskIdentity).toBe("guest-id");
 });

@@ -5,6 +5,9 @@ import {
   copyGuestTasks,
   readList,
   saveList,
+  LIST_STORE,
+  openListDatabase,
+  readGuestCopyHistory,
 } from "../indexedDbStorage";
 import type { Item } from "../types/useListStore.types";
 import type { PersistedList } from "../validatePersistedState";
@@ -14,6 +17,25 @@ import {
   readPendingGuestCopy,
   executePendingGuestCopy,
 } from "../guestCopyPending";
+
+async function readCopyHistory(accountKey: string): Promise<unknown> {
+  const database = await openListDatabase();
+
+  try {
+    return await new Promise((resolve, reject) => {
+      const transaction = database.transaction(LIST_STORE, "readonly");
+      const request = transaction
+        .objectStore(LIST_STORE)
+        .get(`copy-history:${accountKey}`);
+
+      transaction.oncomplete = () => resolve(request.result);
+      transaction.onabort = () =>
+        reject(transaction.error ?? new Error("History read aborted"));
+    });
+  } finally {
+    database.close();
+  }
+}
 
 function task(id: number, text: string): Item {
   return {
@@ -188,7 +210,7 @@ it("detects a concurrent account write without losing either result", async () =
 });
 
 it("rolls back the account write if saving the receipt fails", async () => {
-  const guest = list([task(1, "Guest")]);
+  const guest = list([{ ...task(1, "Guest"), taskIdentity: "guest-id" }]);
   const account = list([task(1, "Existing")]);
   const accountKey = accountListKey("alice");
 
@@ -237,12 +259,14 @@ it("rolls back the account write if saving the receipt fails", async () => {
   }
 
   expect(await readList(accountKey)).toEqual({ revision: 1, value: account });
+  expect(await readCopyHistory(accountKey)).toBeUndefined();
   expect(await readList()).toEqual({ revision: 1, value: guest });
 
   await expect(copyGuestTasks(request)).resolves.toEqual({
     status: "copied",
     revision: 2,
   });
+  expect(await readCopyHistory(accountKey)).toEqual(["guest-id"]);
 });
 
 it("deduplicates concurrent retries even after a later account update", async () => {
@@ -506,4 +530,221 @@ it("does not notify for a conflict or cancellation", async () => {
   expect(channel.names).toEqual([]);
   expect(channel.postMessage).not.toHaveBeenCalled();
   expect(await readList(accountKey)).toBeNull();
+});
+
+it("records copied guest identities separately for each account", async () => {
+  const guest = list([
+    { ...task(1, "First"), taskIdentity: "guest-first" },
+    { ...task(2, "Second"), taskIdentity: "guest-second" },
+  ]);
+  const alice = accountListKey("alice");
+  const bob = accountListKey("bob");
+
+  await saveList(null, JSON.stringify(guest));
+
+  const aliceRequest = {
+    operationId: "alice-copy",
+    accountKey: alice,
+    guestRevision: 1,
+    accountRevision: null,
+    selectedIds: [1],
+  };
+
+  await beginGuestCopy(aliceRequest);
+  await copyGuestTasks(aliceRequest);
+  await copyGuestTasks(aliceRequest);
+
+  expect(await readCopyHistory(alice)).toEqual(["guest-first"]);
+  expect(await readCopyHistory(bob)).toBeUndefined();
+
+  const bobRequest = {
+    operationId: "bob-copy",
+    accountKey: bob,
+    guestRevision: 1,
+    accountRevision: null,
+    selectedIds: [2],
+  };
+
+  await beginGuestCopy(bobRequest);
+  await copyGuestTasks(bobRequest);
+
+  expect(await readCopyHistory(alice)).toEqual(["guest-first"]);
+  expect(await readCopyHistory(bob)).toEqual(["guest-second"]);
+  expect(await readGuestCopyHistory(alice)).toEqual(["guest-first"]);
+  expect(await readGuestCopyHistory(bob)).toEqual(["guest-second"]);
+  expect(await readGuestCopyHistory(accountListKey("charlie"))).toEqual([]);
+});
+
+it("requires explicit permission to copy a task again", async () => {
+  const guest = list([{ ...task(1, "Guest"), taskIdentity: "guest-id" }]);
+  const accountKey = accountListKey("alice");
+
+  await saveList(null, JSON.stringify(guest));
+
+  const first = {
+    operationId: "first-copy",
+    accountKey,
+    guestRevision: 1,
+    accountRevision: null,
+    selectedIds: [1],
+  };
+
+  await beginGuestCopy(first);
+  await expect(copyGuestTasks(first)).resolves.toEqual({
+    status: "copied",
+    revision: 1,
+  });
+
+  await finishGuestCopy(first);
+
+  const duplicate = {
+    ...first,
+    operationId: "unapproved-copy",
+    accountRevision: 1,
+  };
+
+  await beginGuestCopy(duplicate);
+  await expect(copyGuestTasks(duplicate)).resolves.toEqual({
+    status: "conflict",
+    source: "history",
+  });
+
+  expect((await readList(accountKey))?.revision).toBe(1);
+  expect(await readGuestCopyHistory(accountKey)).toEqual(["guest-id"]);
+  await finishGuestCopy(duplicate);
+
+  const approved = {
+    ...duplicate,
+    operationId: "approved-copy",
+    recopyIds: [1],
+  };
+
+  await beginGuestCopy(approved);
+  await expect(copyGuestTasks({ ...approved, recopyIds: [] })).rejects.toThrow(
+    "Pending copy request does not match"
+  );
+  await expect(copyGuestTasks(approved)).resolves.toEqual({
+    status: "copied",
+    revision: 2,
+  });
+
+  await expect(copyGuestTasks(approved)).resolves.toEqual({
+    status: "already-copied",
+    revision: 2,
+  });
+
+  await expect(copyGuestTasks({ ...approved, recopyIds: [] })).rejects.toThrow(
+    "Copy operation ID already used"
+  );
+  expect(await readGuestCopyHistory(accountKey)).toEqual(["guest-id"]);
+});
+
+it("rejects a copy when only some previously copied tasks are authorized", async () => {
+  const accountKey = accountListKey("alice");
+  const guest = list([
+    { ...task(1, "First"), taskIdentity: "first-id" },
+    { ...task(2, "Second"), taskIdentity: "second-id" },
+  ]);
+
+  await saveList(null, JSON.stringify(guest));
+
+  const first = {
+    operationId: "first-copy",
+    accountKey,
+    guestRevision: 1,
+    accountRevision: null,
+    selectedIds: [1, 2],
+  };
+
+  await beginGuestCopy(first);
+  await expect(copyGuestTasks(first)).resolves.toEqual({
+    status: "copied",
+    revision: 1,
+  });
+  await finishGuestCopy(first);
+
+  const partial = {
+    ...first,
+    operationId: "partial-recopy",
+    accountRevision: 1,
+    recopyIds: [1],
+  };
+
+  await beginGuestCopy(partial);
+  await expect(copyGuestTasks(partial)).resolves.toEqual({
+    status: "conflict",
+    source: "history",
+  });
+
+  const unchanged = await readList(accountKey);
+  expect(unchanged?.revision).toBe(1);
+  expect(unchanged?.value?.state.items).toHaveLength(2);
+  await finishGuestCopy(partial);
+
+  const approved = {
+    ...partial,
+    operationId: "approved-recopy",
+    recopyIds: [1, 2],
+  };
+
+  await beginGuestCopy(approved);
+  await expect(copyGuestTasks(approved)).resolves.toEqual({
+    status: "copied",
+    revision: 2,
+  });
+
+  expect((await readList(accountKey))?.value?.state.items).toHaveLength(4);
+});
+
+it("treats a reused numeric ID as a different guest task", async () => {
+  const accountKey = accountListKey("alice");
+  const original = list([
+    { ...task(1, "Original"), taskIdentity: "original-id" },
+  ]);
+
+  await saveList(null, JSON.stringify(original));
+
+  const first = {
+    operationId: "first-copy",
+    accountKey,
+    guestRevision: 1,
+    accountRevision: null,
+    selectedIds: [1],
+  };
+
+  await beginGuestCopy(first);
+  await expect(copyGuestTasks(first)).resolves.toEqual({
+    status: "copied",
+    revision: 1,
+  });
+  await finishGuestCopy(first);
+
+  const replacement = list([
+    { ...task(1, "Replacement"), taskIdentity: "replacement-id" },
+  ]);
+  await expect(saveList(1, JSON.stringify(replacement))).resolves.toEqual({
+    status: "saved",
+    revision: 2,
+  });
+
+  const second = {
+    ...first,
+    operationId: "replacement-copy",
+    guestRevision: 2,
+    accountRevision: 1,
+  };
+
+  await beginGuestCopy(second);
+  await expect(copyGuestTasks(second)).resolves.toEqual({
+    status: "copied",
+    revision: 2,
+  });
+
+  expect(await readGuestCopyHistory(accountKey)).toEqual([
+    "original-id",
+    "replacement-id",
+  ]);
+  expect(
+    (await readList(accountKey))?.value?.state.items.map((item) => item.text)
+  ).toEqual(["Original", "Replacement"]);
 });

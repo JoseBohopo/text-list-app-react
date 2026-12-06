@@ -20,15 +20,17 @@ it("loads guest tasks and explains that account access is unavailable", async ()
       null,
       JSON.stringify({
         state: {
-          items: [{
-            id: 1,
-            text: "Guest task",
-            selected: false,
-            priority: "medium",
-            category: "personal",
-            completed: false,
-            createdAt: "2026-01-01T00:00:00.000Z",
-          }],
+          items: [
+            {
+              id: 1,
+              text: "Guest task",
+              selected: false,
+              priority: "medium",
+              category: "personal",
+              completed: false,
+              createdAt: "2026-01-01T00:00:00.000Z",
+            },
+          ],
           focusedIndex: 0,
           history: [],
           filters: { search: "", showCompleted: true },

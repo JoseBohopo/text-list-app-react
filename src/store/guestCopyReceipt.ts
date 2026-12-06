@@ -10,6 +10,7 @@ export function guestCopySignature(request: CopyGuestTasksRequest): string {
     request.guestRevision,
     request.accountRevision,
     request.selectedIds,
+    ...(request.recopyIds?.length ? [request.recopyIds] : []),
   ]);
 }
 

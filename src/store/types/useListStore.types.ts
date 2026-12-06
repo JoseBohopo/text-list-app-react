@@ -12,6 +12,7 @@ export interface Item {
   createdAt: string;
   completedAt?: string;
   timeEstimate?: "5min" | "30min" | "1h" | "2h+";
+  taskIdentity?: string;
 }
 
 export interface FilterState {

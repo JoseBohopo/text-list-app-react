@@ -20,11 +20,35 @@ it("copies the selection so later changes do not alter the request", () => {
 
 it.each([
   { value: null, message: "Invalid copy operation" },
-  { value: { ...valid, accountKey: "listStore" }, message: "Invalid copy operation" },
-  { value: { ...valid, guestRevision: 0 }, message: "Invalid expected revision" },
-  { value: { ...valid, accountRevision: -1 }, message: "Invalid expected revision" },
-  { value: { ...valid, selectedIds: [1, 1] }, message: "Invalid task selection" },
-  { value: { ...valid, selectedIds: ["1"] }, message: "Invalid task selection" },
+  {
+    value: { ...valid, accountKey: "listStore" },
+    message: "Invalid copy operation",
+  },
+  {
+    value: { ...valid, guestRevision: 0 },
+    message: "Invalid expected revision",
+  },
+  {
+    value: { ...valid, accountRevision: -1 },
+    message: "Invalid expected revision",
+  },
+  {
+    value: { ...valid, selectedIds: [1, 1] },
+    message: "Invalid task selection",
+  },
+  {
+    value: { ...valid, selectedIds: ["1"] },
+    message: "Invalid task selection",
+  },
 ])("rejects invalid stored request data", ({ value, message }) => {
   expect(() => parseGuestCopyRequest(value)).toThrow(message);
 });
+
+it.each([{ recopyIds: [2] }, { recopyIds: [1, 1] }, { recopyIds: ["1"] }])(
+  "rejects invalid recopy IDs",
+  ({ recopyIds }) => {
+    expect(() => parseGuestCopyRequest({ ...valid, recopyIds })).toThrow(
+      "Invalid recopy selection"
+    );
+  }
+);

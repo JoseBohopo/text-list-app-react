@@ -6,6 +6,7 @@ export interface CopyGuestTasksRequest {
   guestRevision: number;
   accountRevision: number | null;
   selectedIds: readonly number[];
+  recopyIds?: readonly number[];
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -33,6 +34,7 @@ export function parseGuestCopyRequest(value: unknown): CopyGuestTasksRequest {
     guestRevision,
     accountRevision,
     selectedIds,
+    recopyIds,
   } = value;
 
   if (
@@ -60,12 +62,30 @@ export function parseGuestCopyRequest(value: unknown): CopyGuestTasksRequest {
     throw new Error("Invalid task selection");
   }
 
+  let parsedRecopyIds: number[] | undefined;
+
+  if (recopyIds !== undefined) {
+    if (
+      !Array.isArray(recopyIds) ||
+      !recopyIds.every(isPositiveInteger) ||
+      new Set(recopyIds).size !== recopyIds.length ||
+      recopyIds.some((id) => !selectedIds.includes(id))
+    ) {
+      throw new Error("Invalid recopy selection");
+    }
+
+    if (recopyIds.length > 0) {
+      parsedRecopyIds = [...recopyIds];
+    }
+  }
+
   return {
     operationId,
     accountKey,
     guestRevision,
     accountRevision,
     selectedIds: [...selectedIds],
+    ...(parsedRecopyIds === undefined ? {} : { recopyIds: parsedRecopyIds }),
   };
 }
 
@@ -87,6 +107,8 @@ export function sameGuestCopyRequest(
     a.guestRevision === b.guestRevision &&
     a.accountRevision === b.accountRevision &&
     a.selectedIds.length === b.selectedIds.length &&
-    a.selectedIds.every((id, index) => id === b.selectedIds[index])
+    a.selectedIds.every((id, index) => id === b.selectedIds[index]) &&
+    (a.recopyIds?.length ?? 0) === (b.recopyIds?.length ?? 0) &&
+    (a.recopyIds ?? []).every((id, index) => id === b.recopyIds?.[index])
   );
 }
