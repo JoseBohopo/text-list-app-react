@@ -1,14 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import {
-  accountListKey,
-  readList,
-} from "../../store/indexedDbStorage";
-import {
-  beginGuestCopy,
-  finishGuestCopy,
-} from "../../store/guestCopyPending";
+import { accountListKey, readList } from "../../store/indexedDbStorage";
+import { beginGuestCopy, finishGuestCopy } from "../../store/guestCopyPending";
 import { hasUnsettledWorkspace } from "../../store/useListStore";
 import { GuestTasksImport } from "./GuestTasksImport";
+import type { CopyGuestTasksRequest } from "../../store/guestCopyRequest";
 
 interface GuestTasksCopyProps {
   readonly userId: string;
@@ -29,7 +24,23 @@ export function GuestTasksCopy({ userId, onReload }: GuestTasksCopyProps) {
     };
   }, []);
 
-  async function prepareCopy(guestRevision: number, ids: number[]) {
+  async function cancelUnsettledCopy(request: CopyGuestTasksRequest) {
+    const finished = await finishGuestCopy(request, { preserveCopied: true });
+
+    if (!active.current) return;
+
+    setError(
+      finished.status === "copied"
+        ? "The copy completed in another tab. Save your changes and reload to see it."
+        : "Wait until your changes are saved before copying."
+    );
+  }
+
+  async function prepareCopy(
+    guestRevision: number,
+    ids: number[],
+    recopyIds: number[]
+  ) {
     if (running.current) return;
 
     running.current = true;
@@ -58,6 +69,7 @@ export function GuestTasksCopy({ userId, onReload }: GuestTasksCopyProps) {
         guestRevision,
         accountRevision: account?.revision ?? null,
         selectedIds: ids,
+        ...(recopyIds.length > 0 ? { recopyIds } : {}),
       };
 
       const result = await beginGuestCopy(request);
@@ -76,23 +88,13 @@ export function GuestTasksCopy({ userId, onReload }: GuestTasksCopyProps) {
       }
 
       if (hasUnsettledWorkspace()) {
-        const finished = await finishGuestCopy(request, {
-          preserveCopied: true,
-        });
-
-        if (!active.current) return;
-
-        setError(
-          finished.status === "copied"
-            ? "The copy completed in another tab. Save your changes and reload to see it."
-            : "Wait until your changes are saved before copying."
-        );
+        await cancelUnsettledCopy(request);
         return;
       }
 
       onReload();
-    } catch (failure) {
-      console.error("Could not prepare guest task copy.", failure);
+    } catch (error_) {
+      console.error("Could not prepare guest task copy.", error_);
 
       if (active.current) {
         setError(
@@ -109,7 +111,10 @@ export function GuestTasksCopy({ userId, onReload }: GuestTasksCopyProps) {
     <GuestTasksImport
       isCopying={isCopying}
       error={error}
-      onCopy={(revision, ids) => void prepareCopy(revision, ids)}
+      userId={userId}
+      onCopy={(revision, ids, recopyIds) =>
+        void prepareCopy(revision, ids, recopyIds)
+      }
       onCancel={() => setError(null)}
     />
   );

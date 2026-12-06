@@ -159,6 +159,7 @@ function allocateNextId(items: Item[]): number {
 function isSameItem(a: Item, b: Item): boolean {
   return (
     a.id === b.id &&
+    a.taskIdentity === b.taskIdentity &&
     a.text === b.text &&
     a.selected === b.selected &&
     a.priority === b.priority &&
@@ -216,6 +217,7 @@ export const useListStore = create<ListStore>()(
                   ...s.items,
                   {
                     id: nextId++,
+                    taskIdentity: crypto.randomUUID(),
                     text,
                     selected: false,
                     priority,
@@ -250,6 +252,7 @@ export const useListStore = create<ListStore>()(
               const draftItem: Item = {
                 ...draft,
                 id: allocateNextId(s.items),
+                taskIdentity: crypto.randomUUID(),
                 selected: false,
                 completed: false,
                 createdAt,
@@ -258,6 +261,7 @@ export const useListStore = create<ListStore>()(
               const combinedItem: Item = {
                 ...existing,
                 ...combined,
+                taskIdentity: crypto.randomUUID(),
                 dueDate: combined.dueDate,
                 id: allocateNextId(s.items),
                 selected: false,

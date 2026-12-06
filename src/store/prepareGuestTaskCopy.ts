@@ -39,6 +39,9 @@ export function prepareGuestTaskCopy(
 
   const copiedTasks = tasks.map((item, index) => ({
     ...item,
+    ...(item.taskIdentity !== undefined
+      ? { taskIdentity: crypto.randomUUID() }
+      : {}),
     id: highestId + index + 1,
     selected: false,
   }));

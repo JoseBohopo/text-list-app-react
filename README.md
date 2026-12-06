@@ -60,9 +60,13 @@ local tasks. Workspace separation is not a security boundary against someone
 with access to the same browser profile.
 
 After signing in, you can choose guest tasks to copy into the account workspace.
-The original guest tasks remain unchanged. Copying the same guest task again
-creates another copy. If the copy fails, the app offers recovery; if tasks
-changed during the operation, cancel and choose again.
+The originals remain unchanged. Previously copied tasks are grouped separately
+for each account; they must be selected explicitly to copy them again. Some older
+copies may not be marked. Search preserves selections that no longer match the
+filter and displays a warning before copying them.
+
+If the copy fails, the app offers recovery; if tasks changed during the
+operation, cancel and choose again.
 
 ## Project Structure
 
@@ -193,12 +197,12 @@ Zustand manages the active workspace in memory. A persistence adapter loads
 and saves its state in IndexedDB. A separate, non-persisted store tracks
 persistence status and pending writes.
 
-| State          | Type          | Description                            |
-| -------------- | ------------- | -------------------------------------- |
-| `items`        | `Item[]`      | Tasks in the active workspace          |
-| `focusedIndex` | `number`      | Index used for keyboard navigation     |
-| `history`      | `Snapshot[]`  | Previous list states for undo          |
-| `filters`      | `FilterState` | Search and filter settings             |
+| State          | Type          | Description                        |
+| -------------- | ------------- | ---------------------------------- |
+| `items`        | `Item[]`      | Tasks in the active workspace      |
+| `focusedIndex` | `number`      | Index used for keyboard navigation |
+| `history`      | `Snapshot[]`  | Previous list states for undo      |
+| `filters`      | `FilterState` | Search and filter settings         |
 
 Each workspace has its own IndexedDB record and revision. Writes compare
 the expected revision to prevent stale tabs from overwriting newer data.

@@ -72,8 +72,12 @@ it("does not overwrite a concurrent operation or mix accounts", async () => {
   ]);
 
   const saved = await readPendingGuestCopy(alice);
-  expect(saved).toEqual(results.find((result) => result.status === "created")?.request);
-  expect(results.find((result) => result.status === "other-operation")?.request).toEqual(saved);
+  expect(saved).toEqual(
+    results.find((result) => result.status === "created")?.request
+  );
+  expect(
+    results.find((result) => result.status === "other-operation")?.request
+  ).toEqual(saved);
 
   expect(await readPendingGuestCopy(bob)).toBeNull();
   await expect(readPendingGuestCopy(LIST_KEY)).rejects.toThrow(

@@ -46,7 +46,9 @@ function isItem(value: unknown): value is Item {
       value.timeEstimate === "5min" ||
       value.timeEstimate === "30min" ||
       value.timeEstimate === "1h" ||
-      value.timeEstimate === "2h+")
+      value.timeEstimate === "2h+") &&
+    (value.taskIdentity === undefined ||
+      (typeof value.taskIdentity === "string" && value.taskIdentity.length > 0))
   );
 }
 

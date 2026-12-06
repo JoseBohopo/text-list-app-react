@@ -21,6 +21,11 @@ deleting the originals. The request is persisted and processed before the
 account workspace is hydrated. The copy transaction checks revisions and
 records the operation so that retrying it does not duplicate tasks.
 
+Copy history records guest task identities separately for each account.
+The same transaction checks whether a selected task was previously copied and
+requires explicit authorization to copy it again. Older copies whose origins
+cannot be established may not be marked.
+
 After the account workspace loads, the app finalizes the pending request
 automatically before showing success. If finalization fails, Retry reloads
 the page so the confirmed copy can be recovered safely.

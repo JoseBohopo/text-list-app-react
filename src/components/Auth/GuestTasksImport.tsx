@@ -1,21 +1,35 @@
 import { useEffect, useRef, useState } from "react";
-import { readList } from "../../store/indexedDbStorage";
+import { loadGuestTasksWithIdentities } from "../../store/guestTaskIdentities";
 import type { Item } from "../../store/types/useListStore.types";
 import { Button } from "../ui/Button/Button";
 import { GuestTasksDialog } from "./GuestTasksDialog";
 import { GuestTasksNotice } from "./GuestTasksNotice";
+import {
+  accountListKey,
+  readGuestCopyHistory,
+} from "../../store/indexedDbStorage";
 
 type GuestState =
   | { status: "loading" }
   | { status: "error" }
   | { status: "empty" }
-  | { status: "ready"; revision: number; items: readonly Item[] };
+  | {
+      status: "ready";
+      revision: number;
+      items: readonly Item[];
+      copiedIdentities: readonly string[];
+    };
 
 interface GuestTasksImportProps {
   readonly isCopying: boolean;
   readonly error: string | null;
-  readonly onCopy: (revision: number, ids: number[]) => void;
+  readonly onCopy: (
+    revision: number,
+    ids: number[],
+    recopyIds: number[]
+  ) => void;
   readonly onCancel: () => void;
+  readonly userId: string;
 }
 
 export function GuestTasksImport({
@@ -23,6 +37,7 @@ export function GuestTasksImport({
   error,
   onCopy,
   onCancel,
+  userId,
 }: GuestTasksImportProps) {
   const [guest, setGuest] = useState<GuestState>({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
@@ -33,8 +48,9 @@ export function GuestTasksImport({
   useEffect(() => {
     let active = true;
 
-    void readList()
-      .then((record) => {
+    async function load() {
+      try {
+        const record = await loadGuestTasksWithIdentities();
         if (!active) return;
 
         if (!record?.value || record.value.state.items.length === 0) {
@@ -42,22 +58,30 @@ export function GuestTasksImport({
           return;
         }
 
+        const copiedIdentities = await readGuestCopyHistory(
+          accountListKey(userId)
+        );
+        if (!active) return;
+
         setGuest({
           status: "ready",
           revision: record.revision,
           items: record.value.state.items,
+          copiedIdentities,
         });
-      })
-      .catch((error: unknown) => {
+      } catch (error: unknown) {
         if (!active) return;
-        console.error("Could not load guest tasks.", error);
+        console.error("Could not load guest tasks or copy history.", error);
         setGuest({ status: "error" });
-      });
+      }
+    }
+
+    void load();
 
     return () => {
       active = false;
     };
-  }, [attempt]);
+  }, [attempt, userId]);
 
   if (guest.status === "loading") {
     return <output>Checking guest tasks...</output>;
@@ -66,7 +90,7 @@ export function GuestTasksImport({
   if (guest.status === "error") {
     return (
       <section>
-        <p role="alert">Could not load guest tasks.</p>
+        <p role="alert">Could not load guest tasks or copy history.</p>
         <Button
           type="button"
           onClick={() => {
@@ -84,7 +108,11 @@ export function GuestTasksImport({
 
   if (noticeHidden) {
     return (
-      <Button type="button" variant="secondary" onClick={() => setNoticeHidden(false)}>
+      <Button
+        type="button"
+        variant="secondary"
+        onClick={() => setNoticeHidden(false)}
+      >
         Show guest tasks
       </Button>
     );
@@ -106,12 +134,13 @@ export function GuestTasksImport({
           items={guest.items}
           triggerRef={triggerRef}
           isCopying={isCopying}
+          copiedIdentities={guest.copiedIdentities}
           error={error}
           onCancel={() => {
             setDialogOpen(false);
             onCancel();
           }}
-          onCopy={(ids) => onCopy(guest.revision, ids)}
+          onCopy={(ids, recopyIds) => onCopy(guest.revision, ids, recopyIds)}
         />
       )}
     </>

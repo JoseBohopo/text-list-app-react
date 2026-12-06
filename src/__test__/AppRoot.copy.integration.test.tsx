@@ -4,11 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { IDBFactory } from "fake-indexeddb";
 import { expect, it, vi } from "vitest";
 import AppRoot from "../AppRoot";
-import {
-  accountListKey,
-  readList,
-  saveList,
-} from "../store/indexedDbStorage";
+import { accountListKey, readList, saveList } from "../store/indexedDbStorage";
 import { readPendingGuestCopy } from "../store/guestCopyPending";
 import { hasUnsettledWorkspace } from "../store/useListStore";
 import type { Item } from "../store/types/useListStore.types";
@@ -93,7 +89,7 @@ it("prepares only the selected guest task before reloading", async () => {
         within(dialog).getByRole("checkbox", { name: /Guest second/ })
       );
       await user.click(
-        within(dialog).getByRole("button", { name: "Copy 1 tasks" })
+        within(dialog).getByRole("button", { name: "Copy 1 task" })
       );
 
       await waitFor(() => {
@@ -104,13 +100,28 @@ it("prepares only the selected guest task before reloading", async () => {
 
       expect(request).toMatchObject({
         accountKey,
-        guestRevision: 1,
+        guestRevision: 2,
         accountRevision: 1,
         selectedIds: [2],
       });
       expect(request?.operationId).toBeTruthy();
-      expect(await readList(accountKey)).toEqual({ revision: 1, value: account });
-      expect(await readList()).toEqual({ revision: 1, value: guest });
+      expect(await readList(accountKey)).toEqual({
+        revision: 1,
+        value: account,
+      });
+      const savedGuest = await readList();
+      if (!savedGuest?.value) throw new Error("Guest list was not saved");
+
+      expect(savedGuest).toMatchObject({ revision: 2, value: guest });
+
+      const identities = savedGuest.value.state.items.map(
+        (item) => item.taskIdentity
+      );
+
+      expect(
+        identities.every((id) => typeof id === "string" && id.length > 0)
+      ).toBe(true);
+      expect(new Set(identities).size).toBe(guest.state.items.length);
     } finally {
       unmount();
     }

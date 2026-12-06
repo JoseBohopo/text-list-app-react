@@ -23,7 +23,10 @@ export function GuestTasksNotice({
         mode on this device. Choose which to copy; the originals will stay here.
       </p>
       <div className={styles.actions}>
-        <Button type="button" onClick={(event) => onChoose(event.currentTarget)}>
+        <Button
+          type="button"
+          onClick={(event) => onChoose(event.currentTarget)}
+        >
           Choose tasks
         </Button>
         <Button type="button" variant="secondary" onClick={onNotNow}>
