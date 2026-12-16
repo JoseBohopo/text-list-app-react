@@ -31,7 +31,7 @@ function buildSavedState() {
 async function seedManyTasks(page: Page) {
   await page.goto("/");
   await expect(
-    page.getByRole("heading", { name: "No items yet" })
+    page.getByRole("heading", { name: "No tasks yet" })
   ).toBeVisible();
   await seedStoredList(page, buildSavedState());
 }

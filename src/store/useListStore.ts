@@ -23,6 +23,7 @@ let refreshInProgress = false;
 
 let indexedDb = createIndexedDbPersistence();
 let hydrationStarted = false;
+let initialSyncReserved = false;
 let syncChannel: ReturnType<typeof openListSync> | undefined;
 
 function warnBeforeUnload(event: BeforeUnloadEvent) {
@@ -47,6 +48,7 @@ function requestRefresh() {
 function flushRefresh() {
   if (
     !refreshPending ||
+    initialSyncReserved ||
     refreshInProgress ||
     pendingWrites > 0 ||
     readFailed ||
@@ -512,6 +514,7 @@ export const useListStore = create<ListStore>()(
 
 export function configureInitialWorkspace(key: ListKey): void {
   if (
+    initialSyncReserved ||
     hydrationStarted ||
     pendingWrites > 0 ||
     indexedDb.hasUnsettledWork() ||
@@ -533,6 +536,76 @@ export function configureInitialWorkspace(key: ListKey): void {
 }
 
 let initialWorkspace: { key: ListKey; promise: Promise<void> } | undefined;
+
+export function isActiveWorkspace(key: ListKey): boolean {
+  return initialWorkspace?.key === key && useListStore.persist.hasHydrated();
+}
+
+async function refreshAfterInitialSync(): Promise<void> {
+  do {
+    refreshPending = false;
+    await useListStore.persist.rehydrate();
+
+    if (
+      !useListStore.persist.hasHydrated() ||
+      pendingWrites > 0 ||
+      refreshInProgress ||
+      indexedDb.hasUnsettledWork() ||
+      usePersistenceStatus.getState().status !== "ok"
+    ) {
+      throw new Error(
+        "Could not safely refresh the workspace after initial sync"
+      );
+    }
+  } while (refreshPending);
+}
+
+export async function withInitialSyncReservation<T>(
+  key: ListKey,
+  operation: () => Promise<T>
+): Promise<T> {
+  const activeWorkspace = initialWorkspace;
+
+  if (
+    initialSyncReserved ||
+    (activeWorkspace
+      ? activeWorkspace.key !== key || hasUnsettledWorkspace()
+      : hydrationStarted ||
+        pendingWrites > 0 ||
+        indexedDb.hasUnsettledWork() ||
+        usePersistenceStatus.getState().status !== "ok")
+  ) {
+    throw new Error("Cannot initialize sync while workspace is active");
+  }
+
+  initialSyncReserved = true;
+
+  try {
+    if (!activeWorkspace) return await operation();
+
+    let result: T;
+
+    try {
+      result = await operation();
+    } catch (error) {
+      try {
+        await refreshAfterInitialSync();
+      } catch (refreshError) {
+        throw new AggregateError(
+          [error, refreshError],
+          "Initial sync and workspace refresh failed"
+        );
+      }
+      throw error;
+    }
+
+    await refreshAfterInitialSync();
+    return result;
+  } finally {
+    initialSyncReserved = false;
+    flushRefresh();
+  }
+}
 
 function waitForInitialHydration(): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -559,6 +632,11 @@ function waitForInitialHydration(): Promise<void> {
 }
 
 export function initializeWorkspace(key: ListKey): Promise<void> {
+  if (initialSyncReserved) {
+    return Promise.reject(
+      new Error("Cannot initialize workspace while initial sync is running")
+    );
+  }
   if (initialWorkspace) {
     if (initialWorkspace.key !== key) {
       return Promise.reject(

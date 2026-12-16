@@ -4,10 +4,8 @@ import type { Item } from "../../store/types/useListStore.types";
 import { Button } from "../ui/Button/Button";
 import { GuestTasksDialog } from "./GuestTasksDialog";
 import { GuestTasksNotice } from "./GuestTasksNotice";
-import {
-  accountListKey,
-  readGuestCopyHistory,
-} from "../../store/indexedDbStorage";
+import { accountListKey } from "../../store/indexedDbStorage";
+import { readGuestCopyHistory } from "../../store/guestTaskCopyStorage";
 
 type GuestState =
   | { status: "loading" }

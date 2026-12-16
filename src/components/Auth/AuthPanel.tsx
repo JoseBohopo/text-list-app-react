@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { getSupabaseClient } from "../../utils/supabase";
 import type { Session } from "@supabase/supabase-js";
 import type { AuthStatus } from "../../hooks/useAuthSession";
@@ -10,9 +10,10 @@ import styles from "./AuthPanel.module.css";
 interface AuthPanelProps {
   readonly session: Session | null;
   readonly status: AuthStatus;
+  readonly children?: ReactNode;
 }
 
-export function AuthPanel({ session, status }: AuthPanelProps) {
+export function AuthPanel({ session, status, children }: AuthPanelProps) {
   const [mode, setMode] = useState<"signIn" | "signUp" | null>(null);
   const [signOutError, setSignOutError] = useState<string | null>(null);
   const [isSigningOut, setIsSigningOut] = useState(false);
@@ -53,32 +54,61 @@ export function AuthPanel({ session, status }: AuthPanelProps) {
 
   return (
     <section className={styles.account} aria-label="Account">
-      <p>Tasks are stored on this device.</p>
+      <div className={styles.summary}>
+        <p className={styles.identity}>
+          {session
+            ? `Signed in as ${session.user.email ?? "account"}`
+            : "Tasks are stored on this device."}
+        </p>
 
-      {status === "loading" && <p>Checking account…</p>}
-
-      {status === "error" && (
-        <output>
-          Account access is unavailable. You can continue using local tasks.
-        </output>
-      )}
-
-      {status === "ready" && session && (
-        <>
-          <p>Signed in as {session.user.email ?? "account"}</p>
-          {signOutError && <p role="alert">{signOutError}</p>}
+        {status === "ready" && session && (
           <Button
             type="button"
+            variant="ghost"
             disabled={isSigningOut}
-            variant="secondary"
-            className={styles.signOut}
             onClick={() => {
               void handleSignOut();
             }}
           >
             Sign out
           </Button>
-        </>
+        )}
+
+        {status === "ready" && !session && !mode && (
+          <div className={styles.actions}>
+            <Button
+              ref={signInRef}
+              variant="secondary"
+              type="button"
+              onClick={() => setMode("signIn")}
+            >
+              Sign in
+            </Button>
+            <Button
+              ref={signUpRef}
+              variant="secondary"
+              type="button"
+              onClick={() => setMode("signUp")}
+            >
+              Create account
+            </Button>
+          </div>
+        )}
+      </div>
+
+      {status === "loading" && <p className={styles.hint}>Checking account…</p>}
+
+      {status === "error" && (
+        <output className={styles.notice}>
+          Account access is unavailable. Your tasks are safe on this device.
+          Reload the page to try again.
+        </output>
+      )}
+
+      {signOutError && (
+        <p className={styles.notice} role="alert">
+          {signOutError}
+        </p>
       )}
 
       {status === "ready" && !session && mode && (
@@ -92,26 +122,7 @@ export function AuthPanel({ session, status }: AuthPanelProps) {
         />
       )}
 
-      {status === "ready" && !session && !mode && (
-        <div className={styles.actions}>
-          <Button
-            ref={signInRef}
-            variant="secondary"
-            type="button"
-            onClick={() => setMode("signIn")}
-          >
-            Sign in
-          </Button>
-          <Button
-            ref={signUpRef}
-            variant="secondary"
-            type="button"
-            onClick={() => setMode("signUp")}
-          >
-            Create account
-          </Button>
-        </div>
-      )}
+      {children}
     </section>
   );
 }

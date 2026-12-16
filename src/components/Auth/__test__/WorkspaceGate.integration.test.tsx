@@ -11,6 +11,7 @@ import {
   readList,
   saveList,
 } from "../../../store/indexedDbStorage";
+import { saveSyncCheckpoint } from "../../../store/syncCheckpoint";
 
 const { onAuthStateChange, unsubscribe } = vi.hoisted(() => ({
   onAuthStateChange: vi.fn(),
@@ -91,6 +92,10 @@ it("preserves unsaved account tasks when the session changes", async () => {
     const accountKey = accountListKey(session.user.id);
     const guest = savedList("Guest task");
     const account = savedList("Account task");
+    await saveSyncCheckpoint(accountKey, null, {
+      snapshot: {},
+      pending: null,
+    });
 
     await saveList(null, JSON.stringify(guest));
     await saveList(null, JSON.stringify(account), accountKey);

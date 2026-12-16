@@ -18,7 +18,7 @@ An accessible list manager built with React, TypeScript, and Zustand. Allows use
 - **Add items** via a modal dialog — empty entries are rejected with inline validation
 - **Select items** using their checkboxes or task buttons — multiple selections supported
 - **Double-click a task** to complete or reopen it without changing its selection
-- **Complete tasks** using the circle button; completed tasks remain visible by default
+- **Complete tasks** using the status button; completed tasks remain visible by default
 - **Delete selected items** via the Delete button
 - **Undo** up to 20 recent actions, including adding, selecting, editing, completing, and deleting tasks
 - **Keyboard navigation** — Arrow keys, Home, End, Enter, Space, all supported
@@ -30,7 +30,7 @@ An accessible list manager built with React, TypeScript, and Zustand. Allows use
 - **Edit items** — change their text, priority, category, or due date
 - **Task status** — pending, completed, or overdue based on the local date
 - **Automatic loading** — tasks appear in batches of 20 while scrolling. If IntersectionObserver is unavailable, all tasks are shown.
-- **Sync across tabs** — changes are synchronized between tabs in the same browser profile. Unsaved changes in a stale tab are preserved in that tab's memory but not saved; the user can discard them and reload the latest data. This does not sync across devices.
+- **Sync across tabs** — changes are synchronized between tabs in the same browser profile. Unsaved changes in a stale tab are preserved in that tab's memory but not saved; the user can discard them and reload the latest data.
 - **Accounts** — sign up and sign in with email and password
 - **Guest task copy** — choose guest tasks to copy into an account workspace
 
@@ -53,11 +53,13 @@ You can manage tasks without signing in. Guest tasks are stored locally in
 the browser. Signing in opens a separate local workspace for that account;
 signing out returns to the guest workspace.
 
-A workspace is a separate set of tasks, filters, and undo history stored in
-IndexedDB. Supabase handles authentication; task data is not stored in
-Supabase or synchronized across devices. Clearing browser data can remove
-local tasks. Workspace separation is not a security boundary against someone
-with access to the same browser profile.
+Guest tasks remain on this device. Account tasks are stored locally and
+synchronized with Supabase across devices signed in to the same account.
+Filters and undo history remain local. Clearing browser data can remove
+guest tasks and local changes that have not yet synchronized.
+
+Workspace separation is not a security boundary against someone with access
+to the same browser profile.
 
 After signing in, you can choose guest tasks to copy into the account workspace.
 The originals remain unchanged. Previously copied tasks are grouped separately
@@ -243,7 +245,7 @@ the storage revision check.
 | `Arrow Down` / `Arrow Up` | Move between task buttons; Arrow Down loads more when needed |
 | `Home` / `End`            | Move to the first or last task button                        |
 | `Enter` / `Space`         | Select or deselect with the task button                      |
-| `Enter` / `Space`         | Complete or reopen with the circle button                    |
+| `Enter` / `Space`         | Complete or reopen with the status button                    |
 | `Space`                   | Select or deselect the focused checkbox                      |
 | `Tab`                     | Move between controls                                        |
 

@@ -221,13 +221,13 @@ export function Toolbar() {
           </Button>
           <Button
             name="delete"
-            variant="secondary"
+            variant="danger"
             id="deleteBtn"
             ref={deleteBtnRef}
             onClick={handleDelete}
             disabled={!getSelectedItem()}
-            aria-label="Delete selected item"
-            title="Delete selected item"
+            aria-label="Delete selected tasks"
+            title="Delete selected tasks"
             type="button"
           >
             <svg

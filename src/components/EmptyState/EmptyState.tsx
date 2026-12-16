@@ -21,14 +21,14 @@ export function EmptyState({ onAddItem }: Props) {
         <path d="M9 12h6" />
         <path d="M9 16h6" />
       </svg>
-      <h2>No items yet</h2>
-      <p>Start by adding your first item to get organized</p>
+      <h2>No tasks yet</h2>
+      <p>Add your first task to start organizing your day.</p>
       <Button
         type="button"
         aria-haspopup="dialog"
         onClick={(event) => onAddItem(event.currentTarget)}
       >
-        Add your first item
+        Add your first task
       </Button>
     </div>
   );

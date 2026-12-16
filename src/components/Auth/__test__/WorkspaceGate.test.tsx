@@ -6,6 +6,12 @@ import type { Item } from "../../../store/types/useListStore.types";
 import { WorkspaceGate } from "../WorkspaceGate";
 
 import userEvent from "@testing-library/user-event";
+import { readSyncCheckpoint } from "../../../store/syncCheckpoint";
+import {
+  InitialSyncRemoteError,
+  prepareInitialSync,
+  savePreparedInitialSync,
+} from "../../../store/initializeCloudCheckpoint";
 
 const {
   useAuthSession,
@@ -13,18 +19,20 @@ const {
   initializeWorkspace,
   readPendingGuestCopy,
   executePendingGuestCopy,
+  hasUnsettledWorkspace,
 } = vi.hoisted(() => ({
   useAuthSession: vi.fn(),
   finishGuestCopy: vi.fn(),
   initializeWorkspace: vi.fn(),
   readPendingGuestCopy: vi.fn(),
   executePendingGuestCopy: vi.fn(),
+  hasUnsettledWorkspace: vi.fn(),
 }));
 
 vi.mock("../../../hooks/useAuthSession", () => ({ useAuthSession }));
 vi.mock("../../../store/useListStore", () => ({
   initializeWorkspace,
-  hasUnsettledWorkspace: () => true,
+  hasUnsettledWorkspace,
   useListStore: (select: (state: { items: Item[] }) => unknown) =>
     select({ items: [] }),
 }));
@@ -34,6 +42,30 @@ vi.mock("../../../store/guestCopyPending", () => ({
   executePendingGuestCopy,
   finishGuestCopy,
 }));
+
+vi.mock("../../../store/syncCheckpoint", () => ({
+  readSyncCheckpoint: vi.fn().mockResolvedValue({
+    revision: 1,
+    value: { snapshot: {}, pending: null },
+  }),
+}));
+
+vi.mock("../../../utils/supabase", () => ({
+  getSupabaseClient: vi.fn(),
+}));
+
+vi.mock("../../../store/initializeCloudCheckpoint", async (importOriginal) => {
+  const actual =
+    await importOriginal<
+      typeof import("../../../store/initializeCloudCheckpoint")
+    >();
+
+  return {
+    ...actual,
+    prepareInitialSync: vi.fn(),
+    savePreparedInitialSync: vi.fn(),
+  };
+});
 
 const session: Session = {
   access_token: "test-token",
@@ -66,6 +98,8 @@ beforeEach(() => {
   readPendingGuestCopy.mockResolvedValue(null);
   executePendingGuestCopy.mockReset();
   finishGuestCopy.mockReset();
+  hasUnsettledWorkspace.mockReset();
+  hasUnsettledWorkspace.mockReturnValue(true);
   finishGuestCopy.mockResolvedValue({ status: "copied", revision: 1 });
 });
 
@@ -442,5 +476,142 @@ it("automatically hides the success message after five seconds", async () => {
   } finally {
     unmount();
     vi.useRealTimers();
+  }
+});
+
+it("opens local tasks and warns when initial sync fails", async () => {
+  const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+
+  try {
+    useAuthSession.mockReturnValue({ status: "ready", session });
+    vi.mocked(readSyncCheckpoint).mockResolvedValueOnce(null);
+    vi.mocked(prepareInitialSync).mockRejectedValueOnce(
+      new InitialSyncRemoteError(new Error("Network unavailable"))
+    );
+
+    render(gate());
+
+    expect(await screen.findByText("Tasks ready: ready")).toBeVisible();
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Could not synchronize tasks"
+    );
+  } finally {
+    consoleError.mockRestore();
+  }
+});
+
+it("does not hide checkpoint storage errors as sync failures", async () => {
+  const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+
+  try {
+    useAuthSession.mockReturnValue({ status: "ready", session });
+    vi.mocked(readSyncCheckpoint).mockRejectedValueOnce(
+      new Error("IndexedDB unavailable")
+    );
+
+    render(gate());
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Could not load tasks"
+    );
+    expect(screen.queryByText("Tasks ready: ready")).not.toBeInTheDocument();
+    expect(initializeWorkspace).not.toHaveBeenCalled();
+  } finally {
+    consoleError.mockRestore();
+  }
+});
+
+it("does not retry synchronization while local changes are unsettled", async () => {
+  const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+
+  try {
+    useAuthSession.mockReturnValue({ status: "ready", session });
+    vi.mocked(readSyncCheckpoint).mockResolvedValueOnce(null);
+    vi.mocked(prepareInitialSync).mockRejectedValueOnce(
+      new InitialSyncRemoteError(new Error("Network unavailable"))
+    );
+
+    render(
+      <StrictMode>
+        <WorkspaceGate>
+          {() => (
+            <>
+              <p>Tasks ready: ready</p>
+              <input aria-label="Draft" />
+            </>
+          )}
+        </WorkspaceGate>
+      </StrictMode>
+    );
+
+    await screen.findByText("Tasks ready: ready");
+    await userEvent.type(
+      screen.getByRole("textbox", { name: "Draft" }),
+      "My draft"
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Retry sync" }));
+
+    expect(screen.getByRole("textbox", { name: "Draft" })).toHaveValue(
+      "My draft"
+    );
+
+    expect(
+      screen.getByText("Wait for local changes to finish saving.")
+    ).toBeVisible();
+    expect(screen.getByText("Tasks ready: ready")).toBeVisible();
+  } finally {
+    consoleError.mockRestore();
+  }
+});
+
+it("preserves a draft after a successful sync retry", async () => {
+  const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+
+  try {
+    hasUnsettledWorkspace.mockReturnValue(false);
+    useAuthSession.mockReturnValue({ status: "ready", session });
+    vi.mocked(readSyncCheckpoint)
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(null);
+    vi.mocked(prepareInitialSync)
+      .mockRejectedValueOnce(new InitialSyncRemoteError(new Error("Offline")))
+      .mockResolvedValueOnce({
+        userId: "user-1",
+        localRecord: null,
+        localList: {
+          state: {
+            items: [],
+            focusedIndex: 0,
+            history: [],
+            filters: { search: "", showCompleted: true },
+          },
+          version: 0,
+        },
+        remoteRows: [],
+        result: { status: "ready", items: [], history: [], snapshot: {} },
+      });
+    vi.mocked(savePreparedInitialSync).mockResolvedValueOnce({
+      status: "saved",
+      revision: 1,
+    });
+
+    render(
+      <StrictMode>
+        <WorkspaceGate>{() => <input aria-label="Draft" />}</WorkspaceGate>
+      </StrictMode>
+    );
+
+    const draft = await screen.findByRole("textbox", { name: "Draft" });
+    await userEvent.type(draft, "My draft");
+    await userEvent.click(screen.getByRole("button", { name: "Retry sync" }));
+
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Retry sync" })).toBeNull()
+    );
+    expect(screen.getByRole("textbox", { name: "Draft" })).toHaveValue(
+      "My draft"
+    );
+  } finally {
+    consoleError.mockRestore();
   }
 });

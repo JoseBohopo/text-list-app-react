@@ -63,7 +63,7 @@ function buildSavedState() {
 async function seed(page: Page) {
   await page.goto("/");
   await expect(
-    page.getByRole("heading", { name: "No items yet" })
+    page.getByRole("heading", { name: "No tasks yet" })
   ).toBeVisible();
   await seedStoredList(page, buildSavedState());
 }
@@ -82,7 +82,7 @@ test.describe("light theme", () => {
   test("empty state", async ({ page }) => {
     await page.goto("/");
     await expect(
-      page.getByRole("heading", { name: "No items yet" })
+      page.getByRole("heading", { name: "No tasks yet" })
     ).toBeVisible();
     await shoot(page, "empty-light");
   });
@@ -108,7 +108,7 @@ test.describe("light theme", () => {
     await secondTab.goto("/");
 
     await expect(
-      secondTab.getByRole("heading", { name: "No items yet" })
+      secondTab.getByRole("heading", { name: "No tasks yet" })
     ).toBeVisible();
 
     await addTask(page, "Shared task");
@@ -167,7 +167,7 @@ test.describe("dark theme", () => {
   test("add dialog", async ({ page }) => {
     await seed(page);
     await page.goto("/");
-    await page.getByRole("button", { name: "Add item", exact: true }).click();
+    await page.getByRole("button", { name: "Add task", exact: true }).click();
     const dialog = page.getByRole("dialog");
     await dialog
       .getByRole("textbox", { name: "Item name" })

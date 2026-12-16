@@ -97,7 +97,9 @@ test("the completed switch hides and shows completed tasks", async ({
   await page.goto("/");
   await addTask(page, "Done task");
   await addTask(page, "Open task");
-  await page.getByRole("button", { name: "Complete Done task" }).click();
+  await page
+    .getByRole("button", { name: "Pending: Done task. Mark as completed" })
+    .click();
 
   // Initial state: completed tasks are shown
   await expect(done).toBeVisible();

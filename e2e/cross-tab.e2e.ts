@@ -9,7 +9,7 @@ test("syncs task changes between tabs", async ({ page }) => {
   await secondTab.goto("/");
 
   await expect(
-    secondTab.getByRole("heading", { name: "No items yet" })
+    secondTab.getByRole("heading", { name: "No tasks yet" })
   ).toBeVisible();
 
   await addTask(page, "Shared task");
@@ -24,14 +24,14 @@ test("syncs task changes between tabs", async ({ page }) => {
   await secondTab.getByRole("button", { name: "Undo last action" }).click();
 
   await expect(
-    page.getByRole("heading", { name: "No items yet" })
+    page.getByRole("heading", { name: "No tasks yet" })
   ).toBeVisible();
 });
 
 test("does not overwrite newer data when a tab is stale", async ({ page }) => {
   await page.goto("/");
   await expect(
-    page.getByRole("heading", { name: "No items yet" })
+    page.getByRole("heading", { name: "No tasks yet" })
   ).toBeVisible();
 
   const staleTab = await page.context().newPage();
@@ -70,7 +70,7 @@ test("does not overwrite newer data when a tab is stale", async ({ page }) => {
 
   await staleTab.goto("/");
   await expect(
-    staleTab.getByRole("heading", { name: "No items yet" })
+    staleTab.getByRole("heading", { name: "No tasks yet" })
   ).toBeVisible();
 
   await addTask(page, "Saved from first tab");
@@ -135,19 +135,19 @@ test("does not overwrite newer data when a tab is stale", async ({ page }) => {
 test("protects simultaneous changes from two tabs", async ({ page }) => {
   await page.goto("/");
   await expect(
-    page.getByRole("heading", { name: "No items yet" })
+    page.getByRole("heading", { name: "No tasks yet" })
   ).toBeVisible();
 
   const secondTab = await page.context().newPage();
   await secondTab.goto("/");
   await expect(
-    secondTab.getByRole("heading", { name: "No items yet" })
+    secondTab.getByRole("heading", { name: "No tasks yet" })
   ).toBeVisible();
 
   const coordinator = await page.context().newPage();
   await coordinator.goto("/");
   await expect(
-    coordinator.getByRole("heading", { name: "No items yet" })
+    coordinator.getByRole("heading", { name: "No tasks yet" })
   ).toBeVisible();
 
   await coordinator.evaluate(
@@ -331,9 +331,11 @@ test("preserves an edit draft when another tab deletes the last task", async ({
   await secondTab
     .getByRole("checkbox", { name: "Select Shared task for deletion" })
     .check();
-  await secondTab.getByRole("button", { name: "Delete selected item" }).click();
+  await secondTab
+    .getByRole("button", { name: "Delete selected tasks" })
+    .click();
 
-  await expect(page.getByText("No items yet")).toBeAttached();
+  await expect(page.getByText("No tasks yet")).toBeAttached();
   await expect(dialog.getByLabel("Item name")).toHaveValue("My draft");
 
   await dialog.getByRole("button", { name: "Save changes" }).click();

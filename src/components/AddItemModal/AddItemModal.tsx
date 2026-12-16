@@ -248,7 +248,7 @@ export function AddItemModal({ item, isOpen, onClose, triggerRef }: Props) {
             Cancel
           </Button>
 
-          <Button type="submit">{item ? "Save changes" : "Add item"}</Button>
+          <Button type="submit">{item ? "Save changes" : "Add task"}</Button>
         </div>
       </form>
     </dialog>,

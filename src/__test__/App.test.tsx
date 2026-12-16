@@ -1,6 +1,6 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
-import App from "../App";
+import App, { AccountSyncStatus } from "../App";
 import { useListStore } from "../store/useListStore";
 import { usePersistenceStatus } from "../store/usePersistenceStatus";
 
@@ -101,7 +101,7 @@ it("explains a cross-tab conflict and offers to reload", () => {
 
     const alert = screen.getByRole("alert");
 
-    expect(alert).toHaveTextContent("Another tab saved a newer list");
+    expect(alert).toHaveTextContent("The saved list changed");
     expect(alert).toHaveTextContent("Changes in this tab are not saved");
     expect(
       screen.getByRole("button", {
@@ -119,4 +119,39 @@ it("shows the account panel alongside the task interface", () => {
 
   expect(screen.getByRole("heading", { name: "Stay Organized" })).toBeVisible();
   expect(screen.getByRole("button", { name: "Sign in" })).toBeVisible();
+});
+
+it("does not show synchronized while local changes are saving", () => {
+  const retry = vi.fn();
+  const { rerender, unmount } = render(
+    <AccountSyncStatus sync={{ state: "synced", retry }} />
+  );
+
+  try {
+    expect(screen.getByText("Synced with your account")).toBeVisible();
+    expect(screen.getByText("Saved on this device.")).toBeVisible();
+
+    act(() => {
+      usePersistenceStatus.getState().setPendingWrites(1);
+    });
+
+    expect(screen.getByText("Saving changes...")).toBeVisible();
+    expect(screen.queryByText("Changes synchronized.")).not.toBeInTheDocument();
+    expect(screen.queryByText("Saved on this device.")).not.toBeInTheDocument();
+
+    act(() => {
+      usePersistenceStatus.getState().setPendingWrites(0);
+    });
+
+    rerender(<AccountSyncStatus sync={{ state: "error", retry }} />);
+
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Changes could not be synchronized"
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Retry sync" }));
+    expect(retry).toHaveBeenCalledOnce();
+  } finally {
+    unmount();
+    usePersistenceStatus.getState().setPendingWrites(0);
+  }
 });

@@ -1,31 +1,10 @@
 import type { Item, ListStore } from "./types/useListStore.types";
+import { isCategory, isDateString, isPriority, isRecord } from "./validation";
 
 export type PersistedList = {
   state: Pick<ListStore, "items" | "focusedIndex" | "history" | "filters">;
   version?: number;
 };
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function isPriority(value: unknown): boolean {
-  return value === "low" || value === "medium" || value === "high";
-}
-
-function isCategory(value: unknown): boolean {
-  return (
-    value === "work" ||
-    value === "personal" ||
-    value === "shopping" ||
-    value === "health" ||
-    value === "other"
-  );
-}
-
-function isDateString(value: unknown): boolean {
-  return typeof value === "string" && !Number.isNaN(Date.parse(value));
-}
 
 function isItem(value: unknown): value is Item {
   if (!isRecord(value)) return false;

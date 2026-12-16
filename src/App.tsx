@@ -11,8 +11,73 @@ import { Toolbar } from "./components/Toolbar/Toolbar";
 import { SearchFilter } from "./components/SearchFilter/SearchFilter";
 import { ItemList } from "./components/ItemList/ItemList";
 import styles from "./App.module.css";
+import type { AccountSyncState } from "./store/accountSyncController";
 interface AppProps {
   readonly account?: ReactNode;
+}
+
+type StatusMessageState = Exclude<AccountSyncState, "error">;
+
+const SYNC_MESSAGES: Record<StatusMessageState, string> = {
+  pending: "Waiting to sync",
+  syncing: "Syncing with your account",
+  synced: "Synced with your account",
+};
+
+function getSyncState(
+  pendingWrites: number,
+  sync?: { readonly state: AccountSyncState }
+) {
+  if (!sync) return undefined;
+  return pendingWrites > 0 ? "pending" : sync.state;
+}
+
+export function AccountSyncStatus({
+  sync,
+}: {
+  readonly sync?: {
+    readonly state: AccountSyncState;
+    readonly retry: () => void;
+  };
+}) {
+  const persistenceStatus = usePersistenceStatus((state) => state.status);
+  const pendingWrites = usePersistenceStatus((state) => state.pendingWrites);
+
+  if (persistenceStatus !== "ok") return null;
+
+  const state = getSyncState(pendingWrites, sync);
+
+  return (
+    <div className={styles.savingStatus}>
+      <div className={styles.localStatus}>
+        {pendingWrites > 0 ? "Saving changes..." : "Saved on this device."}
+      </div>
+
+      {state === "error" && sync ? (
+        <div className={styles.syncError} role="alert">
+          <span>
+            Changes could not be synchronized. They may not be available on
+            another device.
+          </span>
+          <Button type="button" variant="secondary" onClick={sync.retry}>
+            Retry sync
+          </Button>
+        </div>
+      ) : (
+        state &&
+        state !== "error" && (
+          <output
+            className={styles.syncStatus}
+            data-state={state}
+            aria-live="polite"
+          >
+            <span className={styles.syncIndicator} aria-hidden="true" />
+            {SYNC_MESSAGES[state]}
+          </output>
+        )
+      )}
+    </div>
+  );
 }
 
 export default function App({ account }: AppProps) {
@@ -22,7 +87,6 @@ export default function App({ account }: AppProps) {
   const restoreAddFocus = useRef(false);
 
   const persistenceStatus = usePersistenceStatus((state) => state.status);
-  const pendingWrites = usePersistenceStatus((state) => state.pendingWrites);
   const items = useListStore((state) => state.items);
 
   function openAdd(trigger: HTMLButtonElement) {
@@ -56,9 +120,9 @@ export default function App({ account }: AppProps) {
     return (
       <>
         <p>
-          Another tab saved a newer list. Changes in this tab are not saved.
-          Copy the complete list below to a safe place before reloading. You
-          will need to reapply your changes manually.
+          The saved list changed. Changes in this tab are not saved. Copy the
+          complete list below to a safe place before reloading. You will need to
+          reapply your changes manually.
         </p>
         <label htmlFor="conflict-tasks">
           Copy this tab's complete task list before reloading:
@@ -90,11 +154,6 @@ export default function App({ account }: AppProps) {
       <section className={styles.container} aria-labelledby="main-title">
         <AppHeader addButtonRef={addButtonRef} onAdd={openAdd} />
         {account}
-        <output className={styles.savingStatus}>
-          {pendingWrites > 0 && persistenceStatus === "ok"
-            ? "Saving changes..."
-            : ""}
-        </output>
         {persistenceStatus !== "ok" && (
           <div role="alert" className={styles.storageWarning}>
             {getPersistenceWarning()}

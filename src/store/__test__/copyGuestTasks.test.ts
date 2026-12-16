@@ -2,12 +2,10 @@ import { IDBFactory, IDBObjectStore } from "fake-indexeddb";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import {
   accountListKey,
-  copyGuestTasks,
   readList,
   saveList,
   LIST_STORE,
   openListDatabase,
-  readGuestCopyHistory,
 } from "../indexedDbStorage";
 import type { Item } from "../types/useListStore.types";
 import type { PersistedList } from "../validatePersistedState";
@@ -17,6 +15,7 @@ import {
   readPendingGuestCopy,
   executePendingGuestCopy,
 } from "../guestCopyPending";
+import { copyGuestTasks, readGuestCopyHistory } from "../guestTaskCopyStorage";
 
 async function readCopyHistory(accountKey: string): Promise<unknown> {
   const database = await openListDatabase();

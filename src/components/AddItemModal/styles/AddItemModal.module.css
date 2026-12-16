@@ -145,11 +145,11 @@
 }
 
 .modal input:hover {
-  border-color: var(--accent);
+  border-color: var(--accent-light);
 }
 
 .modal input:focus {
-  border-color: var(--accent);
+  border-color: var(--accent-light);
 
   box-shadow: 0 0 0 4px rgba(113, 87, 217, 0.12);
 }
@@ -230,12 +230,12 @@
 }
 
 .select select:hover {
-  border-color: var(--accent);
+  border-color: var(--accent-light);
 }
 
 .select select:focus {
   outline: none;
-  border-color: var(--accent);
+  border-color: var(--accent-light);
   box-shadow: 0 0 0 4px rgba(59, 130, 246, 0.1);
 }
 

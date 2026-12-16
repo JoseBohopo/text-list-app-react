@@ -125,7 +125,7 @@ describe("AddItemModal", () => {
     setup();
 
     const first = screen.getByLabelText("Item name");
-    const last = screen.getByRole("button", { name: "Add item" });
+    const last = screen.getByRole("button", { name: "Add task" });
 
     expect(first).toHaveFocus();
 
@@ -140,7 +140,7 @@ describe("AddItemModal", () => {
     const user = userEvent.setup();
     render(<App />);
 
-    const trigger = screen.getByRole("button", { name: /add item/i });
+    const trigger = screen.getByRole("button", { name: /add task/i });
     await user.click(trigger);
 
     const dialog = screen.getByRole("dialog");

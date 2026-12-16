@@ -9,10 +9,16 @@ import { readPendingGuestCopy } from "../store/guestCopyPending";
 import { hasUnsettledWorkspace } from "../store/useListStore";
 import type { Item } from "../store/types/useListStore.types";
 import type { PersistedList } from "../store/validatePersistedState";
+import { saveSyncCheckpoint } from "../store/syncCheckpoint";
+import { startAccountSynchronization } from "../store/accountSyncController";
 
 const { useAuthSession, onReload } = vi.hoisted(() => ({
   useAuthSession: vi.fn(),
   onReload: vi.fn(),
+}));
+
+vi.mock("../store/accountSyncController", () => ({
+  startAccountSynchronization: vi.fn(),
 }));
 
 vi.mock("../hooks/useAuthSession", () => ({ useAuthSession }));
@@ -64,12 +70,29 @@ it("prepares only the selected guest task before reloading", async () => {
     await saveList(null, JSON.stringify(guest));
     await saveList(null, JSON.stringify(account), accountKey);
 
+    expect(
+      await saveSyncCheckpoint(accountKey, null, {
+        snapshot: {},
+        pending: null,
+      })
+    ).toEqual({ status: "saved", revision: 1 });
+
     useAuthSession.mockReturnValue({
       status: "ready",
       session: { user: { id: "user-1", email: "user@example.com" } },
     });
 
-    const { unmount } = render(
+    const retrySync = vi.fn();
+    const stopSync = vi.fn();
+
+    vi.mocked(startAccountSynchronization).mockImplementation(
+      (_userId, onState) => {
+        onState("error");
+        return { retry: retrySync, stop: stopSync };
+      }
+    );
+
+    const { rerender, unmount } = render(
       <StrictMode>
         <AppRoot />
       </StrictMode>
@@ -77,6 +100,17 @@ it("prepares only the selected guest task before reloading", async () => {
 
     try {
       await screen.findByText("Guest tasks found");
+
+      expect(startAccountSynchronization).toHaveBeenCalledWith(
+        "user-1",
+        expect.any(Function)
+      );
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "Changes could not be synchronized"
+      );
+
+      await user.click(screen.getByRole("button", { name: "Retry sync" }));
+      expect(retrySync).toHaveBeenCalledOnce();
 
       await waitFor(() => {
         expect(hasUnsettledWorkspace()).toBe(false);
@@ -109,6 +143,7 @@ it("prepares only the selected guest task before reloading", async () => {
         revision: 1,
         value: account,
       });
+
       const savedGuest = await readList();
       if (!savedGuest?.value) throw new Error("Guest list was not saved");
 
@@ -122,6 +157,19 @@ it("prepares only the selected guest task before reloading", async () => {
         identities.every((id) => typeof id === "string" && id.length > 0)
       ).toBe(true);
       expect(new Set(identities).size).toBe(guest.state.items.length);
+      const previousStops = stopSync.mock.calls.length;
+      useAuthSession.mockReturnValue({ status: "ready", session: null });
+
+      rerender(
+        <StrictMode>
+          <AppRoot />
+        </StrictMode>
+      );
+
+      expect(stopSync).toHaveBeenCalledTimes(previousStops + 1);
+      expect(
+        await screen.findByRole("heading", { name: "Account changed" })
+      ).toBeVisible();
     } finally {
       unmount();
     }

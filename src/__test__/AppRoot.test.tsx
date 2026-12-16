@@ -46,12 +46,10 @@ it("loads guest tasks and explains that account access is unavailable", async ()
     );
 
     try {
-      expect(
-        await screen.findByRole("button", { name: "Select Guest task" })
-      ).toBeVisible();
+      expect(await screen.findByText("Guest task")).toBeVisible();
       expect(
         screen.getByText(
-          "Account access is unavailable. You can continue using local tasks."
+          "Account access is unavailable. Your tasks are safe on this device. Reload the page to try again."
         )
       ).toBeVisible();
     } finally {

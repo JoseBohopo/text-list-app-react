@@ -3,10 +3,10 @@ import { addTask } from "./helpers";
 
 test("rejects an empty task and accepts it after typing", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "Add item", exact: true }).click();
+  await page.getByRole("button", { name: "Add task", exact: true }).click();
 
   const dialog = page.getByRole("dialog");
-  await dialog.getByRole("button", { name: "Add item" }).click();
+  await dialog.getByRole("button", { name: "Add task" }).click();
 
   await expect(dialog.getByRole("alert")).toHaveText(
     "Item text cannot be empty"
@@ -17,7 +17,7 @@ test("rejects an empty task and accepts it after typing", async ({ page }) => {
 
   await dialog.getByRole("textbox", { name: "Item name" }).fill("Valid task");
   await expect(dialog.getByRole("alert")).toHaveCount(0);
-  await dialog.getByRole("button", { name: "Add item" }).click();
+  await dialog.getByRole("button", { name: "Add task" }).click();
 
   await expect(
     page.getByRole("button", { name: "Select Valid task" })

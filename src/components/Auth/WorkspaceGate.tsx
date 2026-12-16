@@ -22,6 +22,13 @@ import { WorkspaceTransition } from "./WorkspaceTransition";
 import { Button } from "../ui/Button/Button";
 
 import styles from "./WorkspaceGate.module.css";
+import { readSyncCheckpoint } from "../../store/syncCheckpoint";
+import { getSupabaseClient } from "../../utils/supabase";
+import {
+  InitialSyncRemoteError,
+  prepareInitialSync,
+  savePreparedInitialSync,
+} from "../../store/initializeCloudCheckpoint";
 
 type Auth = ReturnType<typeof useAuthSession>;
 
@@ -36,18 +43,22 @@ type GateState =
     };
 
 interface WorkspaceGateProps {
-  readonly children: (auth: Auth) => ReactNode;
+  readonly children: (auth: Auth, syncEnabled: boolean) => ReactNode;
 }
 
 interface GateContentProps {
   readonly auth: Auth;
   readonly workspaceKey: ListKey | null;
+  readonly syncWarning: boolean;
   readonly invalidSession: boolean;
   readonly state: GateState;
   readonly cancelling: boolean;
+  readonly retryingSync: boolean;
+  readonly retryMessage: string | null;
   readonly cancelError: string | null;
-  readonly onCancel: (request: CopyGuestTasksRequest) => void;
   readonly onRetry: () => void;
+  readonly onRetrySync: () => void;
+  readonly onCancel: (request: CopyGuestTasksRequest) => void;
   readonly renderChildren: WorkspaceGateProps["children"];
   readonly onCopyAcknowledged: (request: CopyGuestTasksRequest) => void;
 }
@@ -134,6 +145,10 @@ function GateContent({
   state,
   cancelling,
   cancelError,
+  syncWarning,
+  retryingSync,
+  retryMessage,
+  onRetrySync,
   onCancel,
   onRetry,
   renderChildren,
@@ -205,7 +220,22 @@ function GateContent({
               onAcknowledged={onCopyAcknowledged}
             />
           )}
-          {renderChildren(auth)}
+          {syncWarning && (
+            <section>
+              <p role="alert">
+                Could not synchronize tasks. Your tasks remain local.
+              </p>
+              <Button
+                type="button"
+                disabled={retryingSync}
+                onClick={onRetrySync}
+              >
+                Retry sync
+              </Button>
+              {retryMessage && <p role="alert">{retryMessage}</p>}
+            </section>
+          )}
+          {renderChildren(auth, !syncWarning)}
         </>
       );
   }
@@ -228,6 +258,129 @@ function CurrentWorkspaceTransition() {
   );
 }
 
+type PendingCopyResult =
+  | { status: "stop" }
+  | { status: "continue"; request: CopyGuestTasksRequest | null };
+
+type WorkspaceInitialization = {
+  workspaceKey: ListKey;
+  userId: string | null;
+  signal: AbortSignal;
+  isActive: () => boolean;
+  setState: React.Dispatch<React.SetStateAction<GateState>>;
+};
+
+async function recoverPendingCopy({
+  workspaceKey,
+  isActive,
+  setState,
+}: WorkspaceInitialization): Promise<PendingCopyResult> {
+  const request = await readPendingGuestCopy(workspaceKey);
+
+  if (!isActive()) return { status: "stop" };
+  if (!request) return { status: "continue", request: null };
+
+  setState({ status: "copying", key: workspaceKey, request });
+
+  let result: Awaited<ReturnType<typeof executePendingGuestCopy>>;
+
+  try {
+    result = await executePendingGuestCopy(request);
+  } catch (error) {
+    if (isActive()) {
+      console.error("Could not finish copying guest tasks.", error);
+      setState({ status: "copy-error", key: workspaceKey, request });
+    }
+    return { status: "stop" };
+  }
+
+  if (!isActive()) return { status: "stop" };
+
+  if (result.status === "conflict") {
+    setState({ status: "conflict", key: workspaceKey, request });
+    return { status: "stop" };
+  }
+
+  return {
+    status: "continue",
+    request: result.status === "cancelled" ? null : request,
+  };
+}
+
+async function initializeAccountSync({
+  workspaceKey,
+  userId,
+  signal,
+  isActive,
+}: WorkspaceInitialization): Promise<void> {
+  if (workspaceKey === LIST_KEY) return;
+  if (userId === null) throw new Error("Missing account ID");
+
+  const checkpoint = await readSyncCheckpoint(workspaceKey);
+
+  signal.throwIfAborted();
+  if (!isActive() || checkpoint !== null) return;
+
+  const client = getSupabaseClient();
+  const prepared = await prepareInitialSync(client, userId, signal);
+
+  signal.throwIfAborted();
+  if (!isActive()) return;
+
+  const saved = await savePreparedInitialSync(client, prepared, signal);
+
+  signal.throwIfAborted();
+  if (!isActive()) return;
+
+  if (saved.status !== "saved") {
+    throw new Error(`Initial synchronization stopped: ${saved.status}`);
+  }
+}
+
+async function finalizePendingCopy(
+  request: CopyGuestTasksRequest | null,
+  context: WorkspaceInitialization
+): Promise<boolean> {
+  if (request === null) return true;
+
+  try {
+    const result = await finishGuestCopy(request);
+
+    if (result.status !== "copied") {
+      throw new Error("Copy was not completed");
+    }
+
+    return true;
+  } catch (error) {
+    if (context.isActive()) {
+      console.error("Could not finalize guest task copy.", error);
+      context.setState({
+        status: "finalization-error",
+        key: context.workspaceKey,
+        request,
+      });
+    }
+
+    return false;
+  }
+}
+
+function readyState(
+  previous: GateState,
+  workspaceKey: ListKey,
+  request: CopyGuestTasksRequest | null
+): GateState {
+  if (request) {
+    return { status: "copied", key: workspaceKey, request };
+  }
+
+  if (previous.status === "copied" && previous.key === workspaceKey) {
+    return previous;
+  }
+
+  return { status: "ready", key: workspaceKey };
+}
+
 export function WorkspaceGate({ children }: WorkspaceGateProps) {
   const auth = useAuthSession();
   const selectedKey = useRef<ListKey | null>(null);
@@ -235,6 +388,10 @@ export function WorkspaceGate({ children }: WorkspaceGateProps) {
   const [attempt, setAttempt] = useState(0);
   const [cancelling, setCancelling] = useState(false);
   const [cancelError, setCancelError] = useState<string | null>(null);
+  const [syncWarning, setSyncWarning] = useState(false);
+  const [retryingSync, setRetryingSync] = useState(false);
+  const [retryMessage, setRetryMessage] = useState<string | null>(null);
+  const retrySync = useRef<(() => Promise<void>) | null>(null);
 
   const handleCopyAcknowledged = useCallback(
     (request: CopyGuestTasksRequest) => {
@@ -267,119 +424,140 @@ export function WorkspaceGate({ children }: WorkspaceGateProps) {
         : LIST_KEY;
   }
 
+  const userId =
+    auth.status === "ready" ? (auth.session?.user.id ?? null) : null;
+
   useEffect(() => {
     if (key === null) return;
+    setSyncWarning(false);
 
     const workspaceKey = key;
+    const controller = new AbortController();
     let active = true;
     let initializing = false;
 
-    async function processPendingCopy(): Promise<
-      | { status: "stop" }
-      | { status: "continue"; request: CopyGuestTasksRequest | null }
-    > {
-      const request = await readPendingGuestCopy(workspaceKey);
+    const context: WorkspaceInitialization = {
+      workspaceKey,
+      userId,
+      signal: controller.signal,
+      isActive: () => active,
+      setState,
+    };
 
-      if (!active) return { status: "stop" };
-      if (!request) return { status: "continue", request: null };
+    setRetryingSync(false);
+    setRetryMessage(null);
+    let retrying = false;
 
-      setState({ status: "copying", key: workspaceKey, request });
+    retrySync.current = async () => {
+      if (!active || retrying) return;
 
-      let result: Awaited<ReturnType<typeof executePendingGuestCopy>>;
+      if (hasUnsettledWorkspace()) {
+        setRetryMessage("Wait for local changes to finish saving.");
+        return;
+      }
+
+      retrying = true;
+      setRetryingSync(true);
+      setRetryMessage(null);
 
       try {
-        result = await executePendingGuestCopy(request);
+        if (userId === null) throw new Error("Missing account ID");
+
+        const checkpoint = await readSyncCheckpoint(workspaceKey);
+        controller.signal.throwIfAborted();
+
+        if (checkpoint !== null) {
+          throw new Error(
+            "A sync checkpoint already exists; recovery is required"
+          );
+        }
+
+        const client = getSupabaseClient();
+        const prepared = await prepareInitialSync(
+          client,
+          userId,
+          controller.signal
+        );
+        const result = await savePreparedInitialSync(
+          client,
+          prepared,
+          controller.signal
+        );
+
+        controller.signal.throwIfAborted();
+        if (result.status !== "saved") {
+          throw new Error(`Initial synchronization stopped: ${result.status}`);
+        }
+
+        if (active) setSyncWarning(false);
       } catch (error) {
         if (active) {
-          console.error("Could not finish copying guest tasks.", error);
-          setState({ status: "copy-error", key: workspaceKey, request });
+          console.error("Could not retry initial synchronization.", error);
+          setRetryMessage(
+            "Could not retry sync. Your local tasks remain available."
+          );
         }
-        return { status: "stop" };
+      } finally {
+        retrying = false;
+        if (active) setRetryingSync(false);
+      }
+    };
+
+    async function initializeAccountSyncWithWarning() {
+      try {
+        await initializeAccountSync(context);
+      } catch (error) {
+        if (!active) return;
+        if (!(error instanceof InitialSyncRemoteError)) throw error;
+
+        console.error("Could not synchronize tasks.", error);
+        setSyncWarning(true);
+      }
+    }
+
+    async function initialize() {
+      if (!active) return;
+
+      if (
+        selectedKey.current !== null &&
+        selectedKey.current !== workspaceKey
+      ) {
+        setState({ status: "changed", key: workspaceKey });
+        return;
       }
 
-      if (!active) return { status: "stop" };
+      let copiedRequest: CopyGuestTasksRequest | null = null;
 
-      if (result.status === "conflict") {
-        setState({ status: "conflict", key: workspaceKey, request });
-        return { status: "stop" };
+      if (selectedKey.current === null && workspaceKey !== LIST_KEY) {
+        const copy = await recoverPendingCopy(context);
+
+        if (copy.status === "stop") return;
+
+        copiedRequest = copy.request;
       }
 
-      return {
-        status: "continue",
-        request: result.status === "cancelled" ? null : request,
-      };
+      if (!active) return;
+
+      initializing = true;
+      selectedKey.current = workspaceKey;
+
+      await initializeAccountSyncWithWarning();
+      if (!active) return;
+
+      await initializeWorkspace(workspaceKey);
+      if (!active) return;
+
+      if (!(await finalizePendingCopy(copiedRequest, context))) return;
+      if (!active) return;
+
+      setState((previous) => readyState(previous, workspaceKey, copiedRequest));
     }
 
     void Promise.resolve()
-      .then(async () => {
-        if (!active) return;
-
-        if (
-          selectedKey.current !== null &&
-          selectedKey.current !== workspaceKey
-        ) {
-          setState({ status: "changed", key: workspaceKey });
-          return;
-        }
-
-        let copiedRequest: CopyGuestTasksRequest | null = null;
-
-        if (selectedKey.current === null && workspaceKey !== LIST_KEY) {
-          const copy = await processPendingCopy();
-
-          if (copy.status === "stop") return;
-
-          copiedRequest = copy.request;
-        }
-
-        if (!active) return;
-
-        initializing = true;
-        selectedKey.current = workspaceKey;
-        await initializeWorkspace(workspaceKey);
-
-        if (!active) return;
-
-        if (copiedRequest) {
-          try {
-            const result = await finishGuestCopy(copiedRequest);
-
-            if (result.status !== "copied") {
-              throw new Error("Copy was not completed");
-            }
-          } catch (error) {
-            if (active) {
-              console.error("Could not finalize guest task copy.", error);
-              setState({
-                status: "finalization-error",
-                key: workspaceKey,
-                request: copiedRequest,
-              });
-            }
-            return;
-          }
-
-          if (!active) return;
-        }
-
-        setState((previous) => {
-          if (copiedRequest) {
-            return {
-              status: "copied",
-              key: workspaceKey,
-              request: copiedRequest,
-            };
-          }
-
-          if (previous.status === "copied" && previous.key === workspaceKey) {
-            return previous;
-          }
-
-          return { status: "ready", key: workspaceKey };
-        });
-      })
+      .then(initialize)
       .catch((error: unknown) => {
         if (!active) return;
+
         console.error("Could not initialize task workspace.", error);
         setState({
           status: initializing ? "error" : "startup-error",
@@ -389,8 +567,10 @@ export function WorkspaceGate({ children }: WorkspaceGateProps) {
 
     return () => {
       active = false;
+      retrySync.current = null;
+      controller.abort();
     };
-  }, [key, attempt]);
+  }, [key, attempt, userId]);
 
   async function cancelCopy(request: CopyGuestTasksRequest) {
     setCancelling(true);
@@ -412,8 +592,14 @@ export function WorkspaceGate({ children }: WorkspaceGateProps) {
       workspaceKey={key}
       invalidSession={invalidSession}
       state={state}
+      syncWarning={syncWarning}
       cancelling={cancelling}
       cancelError={cancelError}
+      retryingSync={retryingSync}
+      retryMessage={retryMessage}
+      onRetrySync={() => {
+        if (retrySync.current) void retrySync.current();
+      }}
       onCancel={(request) => void cancelCopy(request)}
       onRetry={() => {
         setCancelError(null);

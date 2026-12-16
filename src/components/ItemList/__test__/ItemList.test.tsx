@@ -68,7 +68,7 @@ describe("ItemList", () => {
     render(<App />);
 
     const emptyButton = screen.getByRole("button", {
-      name: "Add your first item",
+      name: "Add your first task",
     });
 
     await user.click(emptyButton);
@@ -79,12 +79,12 @@ describe("ItemList", () => {
     await user.type(screen.getByLabelText("Item name"), "First task");
     await user.click(
       within(screen.getByRole("dialog")).getByRole("button", {
-        name: "Add item",
+        name: "Add task",
       })
     );
 
     expect(screen.getByText("First task")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Add item" })).toHaveFocus();
+    expect(screen.getByRole("button", { name: "Add task" })).toHaveFocus();
   });
 
   it("loads batches on intersection without moving focus", () => {
@@ -213,26 +213,24 @@ describe("ItemList", () => {
 
     render(<ItemList onAddItem={vi.fn()} />);
 
+    const card = screen
+      .getByRole("button", { name: "Select Past" })
+      .closest("li");
+    expect(card).not.toBeNull();
+    expect(within(card!).getByText("Overdue")).toBeVisible();
     expect(
-      within(screen.getByRole("button", { name: "Select Past" })).getByText(
-        "Overdue"
-      )
-    ).toBeInTheDocument();
+      screen.getByRole("button", { name: "Pending: Today. Mark as completed" })
+    ).toBeVisible();
+
     expect(
-      within(screen.getByRole("button", { name: "Select Today" })).getByText(
-        "Pending"
-      )
-    ).toBeInTheDocument();
+      screen.getByRole("button", {
+        name: "Pending: No date. Mark as completed",
+      })
+    ).toBeVisible();
+
     expect(
-      within(screen.getByRole("button", { name: "Select No date" })).getByText(
-        "Pending"
-      )
-    ).toBeInTheDocument();
-    expect(
-      within(screen.getByRole("button", { name: "Select Done" })).getByText(
-        "Completed"
-      )
-    ).toBeInTheDocument();
+      screen.getByRole("button", { name: "Completed: Done. Reopen task" })
+    ).toBeVisible();
   });
 
   it("marks a task overdue at local midnight", () => {
@@ -242,13 +240,17 @@ describe("ItemList", () => {
 
     render(<ItemList onAddItem={vi.fn()} />);
     const task = screen.getByRole("button", { name: "Select Deadline" });
-    expect(within(task).getByText("Pending")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", {
+        name: "Pending: Deadline. Mark as completed",
+      })
+    ).toBeVisible();
 
     act(() => {
       vi.advanceTimersByTime(1000);
     });
 
-    expect(within(task).getByText("Overdue")).toBeInTheDocument();
+    expect(screen.getByText("Overdue")).toBeVisible();
     expect(task).toHaveAccessibleDescription(/^Overdue\b/);
     expect(task.closest("li")).toHaveClass(styles.overdue);
   });
@@ -262,7 +264,9 @@ describe("ItemList", () => {
       </>
     );
 
-    await user.click(screen.getByRole("button", { name: "Complete first" }));
+    await user.click(
+      screen.getByRole("button", { name: "Pending: first. Mark as completed" })
+    );
     await user.click(
       screen.getByRole("checkbox", { name: "Select second for deletion" })
     );
@@ -303,15 +307,12 @@ describe("ItemList", () => {
     render(<ItemList onAddItem={vi.fn()} />);
 
     expect(
-      within(
-        screen.getByRole("button", { name: /^select new date\b/i })
-      ).getByText("3/15/2026")
-    ).toBeInTheDocument();
+      screen.getByRole("button", { name: "Select new date" })
+    ).toHaveAccessibleDescription(/3\/15\/2026/);
+
     expect(
-      within(
-        screen.getByRole("button", { name: /^select old date\b/i })
-      ).getByText("3/15/2026")
-    ).toBeInTheDocument();
+      screen.getByRole("button", { name: "Select old date" })
+    ).toHaveAccessibleDescription(/3\/15\/2026/);
   });
 
   it("selects and completes tasks with the keyboard", async () => {
@@ -336,7 +337,7 @@ describe("ItemList", () => {
 
     await user.tab();
     expect(
-      screen.getByRole("button", { name: "Complete first" })
+      screen.getByRole("button", { name: "Pending: first. Mark as completed" })
     ).toHaveFocus();
 
     await user.tab();
@@ -352,7 +353,7 @@ describe("ItemList", () => {
 
     await user.tab();
     const completeSecond = screen.getByRole("button", {
-      name: "Complete second",
+      name: "Pending: second. Mark as completed",
     });
     expect(completeSecond).toHaveFocus();
 
@@ -364,20 +365,27 @@ describe("ItemList", () => {
     });
   });
 
-  it("sets aria-pressed on completed item", async () => {
+  it("shows the completed state and allows reopening", async () => {
     render(<ItemList onAddItem={vi.fn()} />);
+
     await userEvent.click(
-      screen.getByRole("button", { name: "Complete first" })
+      screen.getByRole("button", {
+        name: "Pending: first. Mark as completed",
+      })
     );
 
     expect(
-      screen.getByRole("button", { name: /^complete first\b/i })
-    ).toHaveAttribute("aria-pressed", "true");
+      screen.getByRole("button", {
+        name: "Completed: first. Reopen task",
+      })
+    ).toBeVisible();
   });
 
   it("completes and uncompletes an item on click", async () => {
     render(<ItemList onAddItem={vi.fn()} />);
-    const task = screen.getByRole("button", { name: /^complete first\b/i });
+    const task = screen.getByRole("button", {
+      name: "Pending: first. Mark as completed",
+    });
 
     await userEvent.click(task);
     expect(useListStore.getState().items[0].completed).toBe(true);
@@ -390,7 +398,9 @@ describe("ItemList", () => {
 
   it("completes an item with Enter", async () => {
     render(<ItemList onAddItem={vi.fn()} />);
-    const task = screen.getByRole("button", { name: /^complete first\b/i });
+    const task = screen.getByRole("button", {
+      name: "Pending: first. Mark as completed",
+    });
 
     act(() => task.focus());
     await userEvent.keyboard("{Enter}");
@@ -403,7 +413,9 @@ describe("ItemList", () => {
     const user = userEvent.setup();
     render(<ItemList onAddItem={vi.fn()} />);
 
-    const task = screen.getByRole("button", { name: /^complete first\b/i });
+    const task = screen.getByRole("button", {
+      name: "Pending: first. Mark as completed",
+    });
     const checkbox = screen.getByRole("checkbox", {
       name: "Select first for deletion",
     });
@@ -548,7 +560,9 @@ describe("ItemList", () => {
       completed: false,
     });
     expect(screen.getByText("intervening")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Complete first" }));
+    await user.click(
+      screen.getByRole("button", { name: "Pending: first. Mark as completed" })
+    );
 
     expect(useListStore.getState().items[0].completed).toBe(true);
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
@@ -603,7 +617,9 @@ describe("ItemList", () => {
       </>
     );
 
-    await user.click(screen.getByRole("button", { name: "Complete first" }));
+    await user.click(
+      screen.getByRole("button", { name: "Pending: first. Mark as completed" })
+    );
     await user.click(screen.getByRole("button", { name: "Filters" }));
     const checkbox = screen.getByRole("switch", {
       name: /show completed tasks/i,
@@ -654,12 +670,14 @@ describe("ItemList", () => {
 
     expect(screen.getAllByRole("listitem")).toHaveLength(20);
 
-    const task = screen.getByRole("button", { name: "Complete Task 1" });
+    const task = screen.getByRole("button", {
+      name: "Pending: Task 1. Mark as completed",
+    });
     act(() => task.focus());
     await user.keyboard("{Enter}");
 
     expect(task).toHaveFocus();
-    expect(task).toHaveAttribute("aria-pressed", "true");
+    expect(task).toHaveTextContent("Completed");
     expect(screen.getAllByRole("listitem")).toHaveLength(21);
   });
 
@@ -687,7 +705,9 @@ describe("ItemList", () => {
 
     render(<ItemList onAddItem={vi.fn()} />);
 
-    const task = screen.getByRole("button", { name: "Complete Task 1" });
+    const task = screen.getByRole("button", {
+      name: "Pending: Task 1. Mark as completed",
+    });
     await user.click(task);
 
     expect(screen.getAllByRole("listitem")).toHaveLength(21);
@@ -781,7 +801,11 @@ describe("ItemList", () => {
     useListStore.getState().setFilters({ showCompleted: false });
     render(<ItemList onAddItem={vi.fn()} />);
 
-    act(() => screen.getByRole("button", { name: "Complete first" }).focus());
+    act(() =>
+      screen
+        .getByRole("button", { name: "Pending: first. Mark as completed" })
+        .focus()
+    );
     await user.keyboard("{Enter}");
 
     expect(screen.getByRole("button", { name: "Select second" })).toHaveFocus();
@@ -795,7 +819,11 @@ describe("ItemList", () => {
     });
     render(<ItemList onAddItem={vi.fn()} />);
 
-    act(() => screen.getByRole("button", { name: "Complete first" }).focus());
+    act(() =>
+      screen
+        .getByRole("button", { name: "Pending: first. Mark as completed" })
+        .focus()
+    );
     await user.keyboard("{Enter}");
 
     expect(screen.getByRole("status")).toHaveFocus();

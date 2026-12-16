@@ -3,11 +3,11 @@ import { addTask } from "./helpers";
 
 test("the list screen changes after each action", async ({ page }) => {
   const undo = page.getByRole("button", { name: "Undo last action" });
-  const remove = page.getByRole("button", { name: "Delete selected item" });
+  const remove = page.getByRole("button", { name: "Delete selected tasks" });
   const selectAll = page.getByRole("checkbox", {
     name: "Select all filtered tasks",
   });
-  const emptyTitle = page.getByRole("heading", { name: "No items yet" });
+  const emptyTitle = page.getByRole("heading", { name: "No tasks yet" });
   const item = page.getByRole("listitem").filter({ hasText: "State task" });
 
   await page.goto("/");
@@ -36,7 +36,9 @@ test("the list screen changes after each action", async ({ page }) => {
   await expect(selectAll).toBeChecked();
 
   // After completing it
-  await page.getByRole("button", { name: "Complete State task" }).click();
+  await page
+    .getByRole("button", { name: "Pending: State task. Mark as completed" })
+    .click();
   await expect(item).toContainText("Completed");
 
   // After deleting it

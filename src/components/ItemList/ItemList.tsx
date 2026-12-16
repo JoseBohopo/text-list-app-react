@@ -313,6 +313,7 @@ export function ItemList({ onAddItem }: Props) {
               const descriptionIds = [
                 `task-status-${item.id}`,
                 `task-category-${item.id}`,
+                `task-priority-${item.id}`,
               ];
 
               if (item.dueDate) {
@@ -367,75 +368,91 @@ export function ItemList({ onAddItem }: Props) {
                       onChange={() => toggleItem(item.id)}
                     />
 
-                    <button
-                      type="button"
-                      className={styles.taskControl}
-                      data-task-control
-                      data-id={item.id}
-                      aria-pressed={item.selected}
-                      aria-label={`Select ${item.text}`}
-                      aria-describedby={descriptionIds.join(" ")}
-                      onFocus={() => {
-                        setFocusIndex(index);
-                        if (pinnedId !== null && pinnedId !== item.id) {
-                          setPinnedId(null);
+                    <div className={styles.taskDetails}>
+                      <button
+                        type="button"
+                        className={styles.taskControl}
+                        data-task-control
+                        data-id={item.id}
+                        aria-pressed={item.selected}
+                        aria-label={`Select ${item.text}`}
+                        aria-describedby={descriptionIds.join(" ")}
+                        onFocus={() => {
+                          setFocusIndex(index);
+                          if (pinnedId !== null && pinnedId !== item.id) {
+                            setPinnedId(null);
+                          }
+                        }}
+                        onClick={(event) =>
+                          handleTaskClick(item.id, event.detail)
                         }
-                      }}
-                      onClick={(event) =>
-                        handleTaskClick(item.id, event.detail)
-                      }
-                      onDoubleClick={() => handleTaskDoubleClick(item.id)}
-                    >
-                      <span className={styles.itemContent}>
-                        <span className={styles.itemText}>{item.text}</span>
-                        <span className={styles.itemMeta}>
-                          <span
-                            id={`task-status-${item.id}`}
-                            className={styles.taskStatus}
-                          >
-                            {status}
-                          </span>
-                          <span
-                            id={`task-category-${item.id}`}
-                            className={`${styles.badge} ${categoryClass}`}
-                          >
-                            {item.category}
-                          </span>
-                          {item.dueDate && (
-                            <span
-                              id={`task-date-${item.id}`}
-                              className={styles.dueDate}
-                            >
-                              {new Date(item.dueDate).toLocaleDateString(
-                                undefined,
-                                {
-                                  timeZone: "UTC",
-                                }
-                              )}
-                            </span>
-                          )}
+                        onDoubleClick={() => handleTaskDoubleClick(item.id)}
+                      >
+                        <span className={styles.itemContent}>
+                          <span className={styles.itemText}>{item.text}</span>
                         </span>
-                      </span>
-                    </button>
-
-                    <button
-                      type="button"
-                      className={styles.completeControl}
-                      data-complete-id={item.id}
-                      aria-label={`Complete ${item.text}`}
-                      aria-pressed={item.completed}
-                      onFocus={() => setFocusIndex(index)}
-                      onClick={() => handleCompleteClick(item.id)}
-                    >
-                      <span
-                        className={styles.itemIndicator}
-                        aria-hidden="true"
-                      />
-                    </button>
+                      </button>
+                      <div className={styles.itemMeta}>
+                        <button
+                          type="button"
+                          className={styles.completeControl}
+                          data-complete-id={item.id}
+                          data-completed={item.completed}
+                          aria-label={
+                            item.completed
+                              ? `Completed: ${item.text}. Reopen task`
+                              : `Pending: ${item.text}. Mark as completed`
+                          }
+                          onFocus={() => setFocusIndex(index)}
+                          onClick={() => handleCompleteClick(item.id)}
+                        >
+                          <span aria-hidden="true">
+                            {item.completed ? "✓" : "○"}
+                          </span>
+                          {item.completed ? "Completed" : "Pending"}
+                        </button>
+                        <span
+                          id={`task-status-${item.id}`}
+                          className={
+                            status === "Overdue"
+                              ? styles.taskStatus
+                              : styles.srOnly
+                          }
+                          data-status={status}
+                        >
+                          {status}
+                        </span>
+                        <span
+                          id={`task-category-${item.id}`}
+                          className={`${styles.badge} ${categoryClass}`}
+                        >
+                          {item.category}
+                        </span>
+                        <span
+                          id={`task-priority-${item.id}`}
+                          className={styles.taskPriority}
+                        >
+                          {item.priority} priority
+                        </span>
+                        {item.dueDate && (
+                          <span
+                            id={`task-date-${item.id}`}
+                            className={styles.dueDate}
+                          >
+                            {new Date(item.dueDate).toLocaleDateString(
+                              undefined,
+                              {
+                                timeZone: "UTC",
+                              }
+                            )}
+                          </span>
+                        )}
+                      </div>
+                    </div>
 
                     <Button
                       type="button"
-                      variant="secondary"
+                      variant="ghost"
                       aria-label={`Edit ${item.text}`}
                       onClick={(event) => {
                         editTriggerRef.current = event.currentTarget;

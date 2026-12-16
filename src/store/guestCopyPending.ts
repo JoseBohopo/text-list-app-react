@@ -9,13 +9,10 @@ import {
   guestCopySignature,
   parseGuestCopyReceipt,
 } from "./guestCopyReceipt";
-import {
-  copyGuestTasks,
-  LIST_STORE,
-  openListDatabase,
-} from "./indexedDbStorage";
+import { LIST_STORE, openListDatabase } from "./indexedDbStorage";
 import type { ListKey } from "./indexedDbStorage";
 import { openListSync } from "./listSync";
+import { copyGuestTasks } from "./guestTaskCopyStorage";
 
 type BeginResult =
   | {
