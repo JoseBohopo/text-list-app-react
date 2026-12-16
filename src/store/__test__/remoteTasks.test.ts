@@ -431,3 +431,51 @@ it("aborts the task list request", async () => {
   await expect(reading).rejects.toMatchObject({ name: "AbortError" });
   expect(fetchMock).toHaveBeenCalledOnce();
 });
+
+it("rejects invalid task data returned by cloud writes", async () => {
+  const invalid = { ...row, created_at: "invalid" };
+
+  await expect(
+    updateRemoteTask(testClient([invalid]).client, userId, toRemoteTask(item), 3)
+  ).rejects.toThrow("Invalid task received from the server");
+
+  await expect(
+    insertRemoteTask(testClient(invalid).client, userId, toRemoteTask(item))
+  ).rejects.toThrow("Invalid task received from the server");
+
+  await expect(
+    deleteRemoteTask(testClient([invalid]).client, userId, row.id, 3)
+  ).rejects.toThrow("Invalid task received from the server");
+});
+
+it("rejects invalid revisions before updating or deleting", async () => {
+  const { client, fetchMock } = testClient(null);
+
+  await expect(
+    updateRemoteTask(client, userId, toRemoteTask(item), 0)
+  ).rejects.toThrow("Invalid expected revision");
+
+  await expect(deleteRemoteTask(client, userId, row.id, 0)).rejects.toThrow(
+    "Invalid expected revision"
+  );
+
+  expect(fetchMock).not.toHaveBeenCalled();
+});
+
+it("rejects an unexpected revision after deletion", async () => {
+  const { client } = testClient([
+    { ...row, revision: 99, deleted_at: "2026-12-10T00:00:00Z" },
+  ]);
+
+  await expect(deleteRemoteTask(client, userId, row.id, 3)).rejects.toThrow(
+    "Invalid revision received from the server"
+  );
+});
+
+it("rejects an invalid task in the remote list", async () => {
+  const { client } = testClient([{ ...row, created_at: "invalid" }], 200, 1);
+
+  await expect(readRemoteTasks(client, userId)).rejects.toThrow(
+    "Invalid task received from the server"
+  );
+});
