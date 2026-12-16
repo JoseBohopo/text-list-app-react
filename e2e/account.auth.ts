@@ -93,7 +93,7 @@ test("keeps guest and account tasks separate across reloads", async ({
   await page.setViewportSize({ width: 360, height: 800 });
   await page.goto("/");
   await expect(
-    page.getByRole("heading", { name: "No items yet" })
+    page.getByRole("heading", { name: "No tasks yet" })
   ).toBeVisible();
 
   await seedStoredList(

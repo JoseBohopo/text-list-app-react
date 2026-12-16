@@ -5,7 +5,6 @@ import { expect, it, vi } from "vitest";
 import { WorkspaceGate } from "../WorkspaceGate";
 import {
   accountListKey,
-  copyGuestTasks,
   readList,
   saveList,
 } from "../../../store/indexedDbStorage";
@@ -16,6 +15,8 @@ import {
 import { useListStore } from "../../../store/useListStore";
 import type { Item } from "../../../store/types/useListStore.types";
 import type { PersistedList } from "../../../store/validatePersistedState";
+import { copyGuestTasks } from "../../../store/guestTaskCopyStorage";
+import { saveSyncCheckpoint } from "../../../store/syncCheckpoint";
 
 const { useAuthSession } = vi.hoisted(() => ({
   useAuthSession: vi.fn(),
@@ -83,6 +84,13 @@ it("recovers a committed copy and hydrates the current account revision", async 
       status: "copied",
       revision: 2,
     });
+
+    expect(
+      await saveSyncCheckpoint(accountKey, null, {
+        snapshot: {},
+        pending: null,
+      })
+    ).toEqual({ status: "saved", revision: 1 });
 
     const copied = await readList(accountKey);
     if (!copied?.value) throw new Error("Copied list was not saved");

@@ -5,12 +5,12 @@ import { isValidPersistedState } from "../src/store/validatePersistedState";
 test("adds a task and keeps it after reload", async ({ page }) => {
   await page.goto("/");
 
-  await page.getByRole("button", { name: "Add item", exact: true }).click();
+  await page.getByRole("button", { name: "Add task", exact: true }).click();
 
   const dialog = page.getByRole("dialog");
   await expect(dialog).toBeVisible();
   await dialog.getByRole("textbox", { name: "Item name" }).fill("Browser test");
-  await dialog.getByRole("button", { name: "Add item" }).click();
+  await dialog.getByRole("button", { name: "Add task" }).click();
 
   const task = page.getByRole("button", {
     name: "Select Browser test",
@@ -37,26 +37,28 @@ test("adds a task and keeps it after reload", async ({ page }) => {
 
 test("supports keyboard selection, completion and undo", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "Add item", exact: true }).click();
+  await page.getByRole("button", { name: "Add task", exact: true }).click();
 
   const dialog = page.getByRole("dialog");
   await dialog
     .getByRole("textbox", { name: "Item name" })
     .fill("Keyboard task");
-  await dialog.getByRole("button", { name: "Add item" }).click();
+  await dialog.getByRole("button", { name: "Add task" }).click();
 
   const task = page.getByRole("button", { name: "Select Keyboard task" });
-  const complete = page.getByRole("button", { name: "Complete Keyboard task" });
+  const complete = page.getByRole("button", {
+    name: /^(Pending|Completed): Keyboard task\./,
+  });
 
   await task.focus();
   await task.press("Enter");
   await expect(task).toHaveAttribute("aria-pressed", "true");
 
   await complete.click();
-  await expect(complete).toHaveAttribute("aria-pressed", "true");
+  await expect(complete).toContainText("Completed");
 
   await page.getByRole("button", { name: "Undo last action" }).click();
-  await expect(complete).toHaveAttribute("aria-pressed", "false");
+  await expect(complete).toContainText("Pending");
   await expect(task).toHaveAttribute("aria-pressed", "true");
 });
 
@@ -65,7 +67,7 @@ test("restores focus after closing the dialog and filters", async ({
 }) => {
   await page.goto("/");
 
-  const addButton = page.getByRole("button", { name: "Add item", exact: true });
+  const addButton = page.getByRole("button", { name: "Add task", exact: true });
   await addButton.click();
 
   const dialog = page.getByRole("dialog");
@@ -89,12 +91,14 @@ test("restores focus after closing the dialog and filters", async ({
 test("restores undo history after reload", async ({ page }) => {
   await page.goto("/");
 
-  await page.getByRole("button", { name: "Add item", exact: true }).click();
+  await page.getByRole("button", { name: "Add task", exact: true }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByRole("textbox", { name: "Item name" }).fill("Saved task");
-  await dialog.getByRole("button", { name: "Add item" }).click();
+  await dialog.getByRole("button", { name: "Add task" }).click();
 
-  const complete = page.getByRole("button", { name: "Complete Saved task" });
+  const complete = page.getByRole("button", {
+    name: /^(Pending|Completed): Saved task\./,
+  });
   await complete.click();
 
   await expect
@@ -114,22 +118,22 @@ test("restores undo history after reload", async ({ page }) => {
     .toBe(true);
 
   await page.reload();
-  await expect(complete).toHaveAttribute("aria-pressed", "true");
+  await expect(complete).toContainText("Completed");
 
   await page.getByRole("button", { name: "Undo last action" }).click();
-  await expect(complete).toHaveAttribute("aria-pressed", "false");
+  await expect(complete).toContainText("Pending");
 });
 
 test("keeps a task after reloading with a pending save", async ({ page }) => {
   await page.goto("/");
   await expect(
-    page.getByRole("button", { name: "Add item", exact: true })
+    page.getByRole("button", { name: "Add task", exact: true })
   ).toBeVisible();
 
   const coordinator = await page.context().newPage();
   await coordinator.goto("/");
   await expect(
-    coordinator.getByRole("button", { name: "Add item", exact: true })
+    coordinator.getByRole("button", { name: "Add task", exact: true })
   ).toBeVisible();
 
   await coordinator.evaluate(

@@ -52,6 +52,7 @@ export function ConfirmDeleteModal({
         <Button
           ref={cancelRef}
           type="button"
+          variant="secondary"
           onClick={onCancel}
           onKeyDown={(event) => {
             if (event.key === "Tab" && event.shiftKey) {
@@ -66,6 +67,7 @@ export function ConfirmDeleteModal({
         <Button
           ref={confirmRef}
           type="button"
+          variant="danger"
           className={styles.danger}
           onClick={onConfirm}
           onKeyDown={(event) => {

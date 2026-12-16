@@ -21,7 +21,7 @@ test("select all only affects filtered tasks", async ({ page }) => {
   const selectAll = page.getByRole("checkbox", {
     name: "Select all filtered tasks",
   });
-  const remove = page.getByRole("button", { name: "Delete selected item" });
+  const remove = page.getByRole("button", { name: "Delete selected tasks" });
   const work = page.getByRole("button", { name: "Select Work task" });
   const home = page.getByRole("button", { name: "Select Home task" });
 
@@ -62,7 +62,7 @@ test("select all only affects filtered tasks", async ({ page }) => {
 test("deleting with hidden selected tasks asks for confirmation", async ({
   page,
 }) => {
-  const remove = page.getByRole("button", { name: "Delete selected item" });
+  const remove = page.getByRole("button", { name: "Delete selected tasks" });
   const undo = page.getByRole("button", { name: "Undo last action" });
   const work = page.getByRole("listitem").filter({ hasText: "Work task" });
   const home = page.getByRole("listitem").filter({ hasText: "Home task" });
@@ -98,7 +98,7 @@ test("deleting with hidden selected tasks asks for confirmation", async ({
   await expect(modal).toBeHidden();
   await expect(work).toBeHidden();
   await expect(
-    page.getByRole("heading", { name: "No items yet" })
+    page.getByRole("heading", { name: "No tasks yet" })
   ).toBeVisible();
 
   // After undo: both tasks come back

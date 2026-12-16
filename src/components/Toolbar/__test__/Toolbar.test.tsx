@@ -81,7 +81,7 @@ describe("Toolbar", () => {
 
   it("opens the modal on Add click", async () => {
     render(<App />);
-    await userEvent.click(screen.getByRole("button", { name: "Add item" }));
+    await userEvent.click(screen.getByRole("button", { name: "Add task" }));
     expect(screen.getByRole("dialog")).toBeInTheDocument();
   });
 
@@ -145,7 +145,7 @@ describe("Toolbar", () => {
       render(<Toolbar />);
 
       await user.click(
-        screen.getByRole("button", { name: "Delete selected item" })
+        screen.getByRole("button", { name: "Delete selected tasks" })
       );
 
       if (hidden) {
@@ -207,6 +207,6 @@ describe("Toolbar", () => {
     await user.click(deleteButton);
     await user.click(screen.getByRole("button", { name: "Delete tasks" }));
     expect(useListStore.getState().items).toHaveLength(0);
-    expect(screen.getByRole("button", { name: /add item/i })).toHaveFocus();
+    expect(screen.getByRole("button", { name: /add task/i })).toHaveFocus();
   });
 });

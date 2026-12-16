@@ -16,6 +16,7 @@ import {
 import { useListStore } from "../../../store/useListStore";
 import type { Item } from "../../../store/types/useListStore.types";
 import type { PersistedList } from "../../../store/validatePersistedState";
+import { saveSyncCheckpoint } from "../../../store/syncCheckpoint";
 
 const { useAuthSession } = vi.hoisted(() => ({
   useAuthSession: vi.fn(),
@@ -69,6 +70,13 @@ it("copies a pending selection before loading the account", async () => {
 
     await saveList(null, JSON.stringify(guest));
     await saveList(null, JSON.stringify(account), accountKey);
+
+    expect(
+      await saveSyncCheckpoint(accountKey, null, {
+        snapshot: {},
+        pending: null,
+      })
+    ).toEqual({ status: "saved", revision: 1 });
 
     const request = {
       operationId: "pending-copy",

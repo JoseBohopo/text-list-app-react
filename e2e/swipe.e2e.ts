@@ -55,11 +55,10 @@ test("swiping right completes a task without selecting it", async ({
 
   const task = await swipeTask(page, "Swipe complete", 100, 200);
 
-  await expect(
-    page.getByRole("button", { name: "Complete Swipe complete" })
-  ).toHaveAttribute("aria-pressed", "true");
   await expect(task).toHaveAttribute("aria-pressed", "false");
-  await expect(page.locator("#status")).toHaveText("Task completed");
+  await expect(
+    page.getByRole("button", { name: "Completed: Swipe complete. Reopen task" })
+  ).toBeVisible();
 
   // A click generated after the swipe must not select the task.
   await task.dispatchEvent("click", { bubbles: true, cancelable: true });

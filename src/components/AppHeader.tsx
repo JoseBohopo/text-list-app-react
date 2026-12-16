@@ -25,7 +25,7 @@ export function AppHeader({ addButtonRef, onAdd }: AppHeaderProps) {
         disabled={!onAdd}
         onClick={(event) => onAdd?.(event.currentTarget)}
       >
-        Add item
+        Add task
       </Button>
     </header>
   );

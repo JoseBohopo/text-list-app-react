@@ -23,7 +23,7 @@ for (const viewport of viewports) {
       await page.goto("/");
 
       await expect(
-        page.getByRole("button", { name: "Add your first item" })
+        page.getByRole("button", { name: "Add your first task" })
       ).toBeVisible();
       expect(await hasHorizontalOverflow(page)).toBe(false);
     });
@@ -43,7 +43,7 @@ for (const viewport of viewports) {
         page.getByRole("button", { name: "Undo last action" })
       ).toBeVisible();
       await expect(
-        page.getByRole("button", { name: "Delete selected item" })
+        page.getByRole("button", { name: "Delete selected tasks" })
       ).toBeVisible();
       expect(await hasHorizontalOverflow(page)).toBe(false);
 
@@ -60,7 +60,7 @@ for (const viewport of viewports) {
 
     test("add dialog fits the screen", async ({ page }) => {
       await page.goto("/");
-      await page.getByRole("button", { name: "Add item", exact: true }).click();
+      await page.getByRole("button", { name: "Add task", exact: true }).click();
 
       const form = page.getByRole("dialog").locator("form");
       await expect(form).toBeVisible();

@@ -87,11 +87,11 @@ describe("SearchFilter", () => {
       screen.getByRole("switch", { name: "Show completed tasks" })
     ).toBeDisabled();
 
-    await user.click(screen.getByRole("button", { name: "Add item" }));
+    await user.click(screen.getByRole("button", { name: "Add task" }));
     await user.type(screen.getByLabelText("Item name"), "First task");
     await user.click(
       within(screen.getByRole("dialog")).getByRole("button", {
-        name: "Add item",
+        name: "Add task",
       })
     );
 

@@ -1,18 +1,6 @@
 import { isValidPersistedState } from "./validatePersistedState";
 import type { PersistedList } from "./validatePersistedState";
-import { prepareGuestTaskCopy } from "./prepareGuestTaskCopy";
-import {
-  guestCopyPendingKey,
-  parseGuestCopyRequest,
-  sameGuestCopyRequest,
-  type CopyGuestTasksRequest,
-  isAccountKey,
-} from "./guestCopyRequest";
-import {
-  guestCopyReceiptKey,
-  guestCopySignature,
-  parseGuestCopyReceipt,
-} from "./guestCopyReceipt";
+import { isPositiveInteger } from "./validation";
 
 const DATABASE_NAME = "text-list-app";
 const DATABASE_VERSION = 1;
@@ -82,9 +70,7 @@ function isStoredList(value: unknown): value is StoredList {
   }
 
   return (
-    typeof value.revision === "number" &&
-    Number.isSafeInteger(value.revision) &&
-    value.revision > 0 &&
+    isPositiveInteger(value.revision) &&
     (value.value === null || typeof value.value === "string")
   );
 }
@@ -113,17 +99,12 @@ export async function saveList(
       let validationError: Error | undefined;
 
       request.onsuccess = () => {
-        const current = request.result;
-        let stored: StoredList | null = null;
+        const stored = request.result;
 
-        if (current !== undefined) {
-          if (!isStoredList(current)) {
-            validationError = new Error("Invalid stored list");
-            transaction.abort();
-            return;
-          }
-
-          stored = current;
+        if (stored !== undefined && !isStoredList(stored)) {
+          validationError = new Error("Invalid stored list");
+          transaction.abort();
+          return;
         }
 
         const currentRevision = stored?.revision ?? null;
@@ -167,7 +148,7 @@ export async function saveList(
   }
 }
 
-function parseListValue(value: string | null): PersistedList | null {
+export function parseListValue(value: string | null): PersistedList | null {
   if (value === null) return null;
 
   const parsed: unknown = JSON.parse(value);
@@ -179,215 +160,10 @@ function parseListValue(value: string | null): PersistedList | null {
   return parsed;
 }
 
-type CopyGuestTasksResult =
-  | { status: "copied" | "already-copied"; revision: number }
-  | { status: "conflict"; source: "guest" | "account" | "history" }
-  | { status: "cancelled" };
-
-function storedListOrNull(value: unknown): StoredList | null {
+export function storedListOrNull(value: unknown): StoredList | null {
   if (value === undefined) return null;
   if (!isStoredList(value)) throw new Error("Invalid stored list");
   return value;
-}
-
-function parseGuestCopyHistory(value: unknown): string[] {
-  if (value === undefined) return [];
-  if (!Array.isArray(value)) throw new Error("Invalid copy history");
-
-  const identities: unknown[] = value;
-
-  if (
-    !identities.every(
-      (identity): identity is string =>
-        typeof identity === "string" && identity.length > 0
-    )
-  ) {
-    throw new Error("Invalid copy history");
-  }
-
-  return identities;
-}
-
-function guestCopyHistoryKey(accountKey: ListKey): string {
-  if (!isAccountKey(accountKey)) {
-    throw new Error("Invalid account for copy history");
-  }
-
-  return `copy-history:${accountKey}`;
-}
-
-export async function readGuestCopyHistory(
-  accountKey: ListKey
-): Promise<string[]> {
-  const key = guestCopyHistoryKey(accountKey);
-  const database = await openListDatabase();
-
-  try {
-    const value = await new Promise<unknown>((resolve, reject) => {
-      const transaction = database.transaction(LIST_STORE, "readonly");
-      const request = transaction.objectStore(LIST_STORE).get(key);
-
-      transaction.oncomplete = () => resolve(request.result);
-      transaction.onabort = () =>
-        reject(transaction.error ?? new Error("History read aborted"));
-    });
-
-    return parseGuestCopyHistory(value);
-  } finally {
-    database.close();
-  }
-}
-
-export async function copyGuestTasks(
-  request: CopyGuestTasksRequest
-): Promise<CopyGuestTasksResult> {
-  const checkedRequest = parseGuestCopyRequest(request);
-  const {
-    operationId,
-    accountKey,
-    guestRevision,
-    accountRevision,
-    selectedIds,
-  } = checkedRequest;
-
-  const signature = guestCopySignature(checkedRequest);
-  const receiptKey = guestCopyReceiptKey(operationId);
-  const historyKey = guestCopyHistoryKey(accountKey);
-  const database = await openListDatabase();
-
-  try {
-    return await new Promise<CopyGuestTasksResult>((resolve, reject) => {
-      const transaction = database.transaction(LIST_STORE, "readwrite");
-      const store = transaction.objectStore(LIST_STORE);
-
-      const receiptRequest: IDBRequest<unknown> = store.get(receiptKey);
-      const guestRequest: IDBRequest<unknown> = store.get(LIST_KEY);
-      const pendingRequest: IDBRequest<unknown> = store.get(
-        guestCopyPendingKey(accountKey)
-      );
-      const historyRequest: IDBRequest<unknown> = store.get(historyKey);
-      const accountRequest: IDBRequest<unknown> = store.get(accountKey);
-
-      let result: CopyGuestTasksResult | undefined;
-      let failure: Error | undefined;
-
-      accountRequest.onsuccess = () => {
-        try {
-          const receipt = receiptRequest.result;
-
-          if (receipt !== undefined) {
-            const savedReceipt = parseGuestCopyReceipt(receipt, checkedRequest);
-
-            if (savedReceipt.status === "cancelled") {
-              result = { status: "cancelled" };
-              return;
-            }
-
-            result = {
-              status: "already-copied",
-              revision: savedReceipt.revision,
-            };
-            return;
-          }
-
-          if (pendingRequest.result === undefined) {
-            throw new Error("No pending copy operation");
-          }
-
-          const pending = parseGuestCopyRequest(pendingRequest.result);
-
-          if (!sameGuestCopyRequest(pending, checkedRequest)) {
-            throw new Error("Pending copy request does not match");
-          }
-
-          const guest = storedListOrNull(guestRequest.result);
-          const account = storedListOrNull(accountRequest.result);
-
-          if (guest?.revision !== guestRevision) {
-            result = { status: "conflict", source: "guest" };
-            return;
-          }
-
-          if ((account?.revision ?? null) !== accountRevision) {
-            result = { status: "conflict", source: "account" };
-            return;
-          }
-
-          const guestValue = parseListValue(guest.value);
-          if (guestValue === null) {
-            throw new Error("No guest tasks available");
-          }
-
-          const accountValue = account ? parseListValue(account.value) : null;
-          const copied = prepareGuestTaskCopy(
-            guestValue,
-            accountValue,
-            selectedIds
-          );
-
-          const history = new Set(parseGuestCopyHistory(historyRequest.result));
-          const selected = new Set(selectedIds);
-          const allowedRecopies = new Set(checkedRequest.recopyIds ?? []);
-
-          for (const item of guestValue.state.items) {
-            if (
-              selected.has(item.id) &&
-              item.taskIdentity !== undefined &&
-              history.has(item.taskIdentity) &&
-              !allowedRecopies.has(item.id)
-            ) {
-              result = { status: "conflict", source: "history" };
-              return;
-            }
-          }
-          let historyChanged = false;
-
-          for (const item of guestValue.state.items) {
-            if (
-              selected.has(item.id) &&
-              item.taskIdentity !== undefined &&
-              !history.has(item.taskIdentity)
-            ) {
-              history.add(item.taskIdentity);
-              historyChanged = true;
-            }
-          }
-
-          const revision = (accountRevision ?? 0) + 1;
-          if (!Number.isSafeInteger(revision)) {
-            throw new TypeError("List revision limit reached");
-          }
-
-          store.put({ revision, value: JSON.stringify(copied) }, accountKey);
-          if (historyChanged) {
-            store.put(Array.from(history), historyKey);
-          }
-          store.put({ signature, revision }, receiptKey);
-          result = { status: "copied", revision };
-        } catch (error) {
-          failure =
-            error instanceof Error
-              ? error
-              : new Error("Copy transaction failed", { cause: error });
-          transaction.abort();
-        }
-      };
-
-      transaction.oncomplete = () => {
-        if (result === undefined) {
-          reject(new Error("Copy transaction completed without a result"));
-          return;
-        }
-        resolve(result);
-      };
-
-      transaction.onabort = () => {
-        reject(failure ?? transaction.error ?? new Error("Copy aborted"));
-      };
-    });
-  } finally {
-    database.close();
-  }
 }
 
 export async function readList(key: ListKey = LIST_KEY): Promise<{
@@ -406,20 +182,15 @@ export async function readList(key: ListKey = LIST_KEY): Promise<{
       let validationError: Error | undefined;
 
       request.onsuccess = () => {
-        const current = request.result;
+        const stored = request.result;
 
-        if (current === undefined) {
-          result = null;
-          return;
-        }
-
-        if (!isStoredList(current)) {
+        if (stored !== undefined && !isStoredList(stored)) {
           validationError = new Error("Invalid stored list");
           transaction.abort();
           return;
         }
 
-        result = current;
+        result = stored ?? null;
       };
 
       transaction.oncomplete = () => {

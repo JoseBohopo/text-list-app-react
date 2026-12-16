@@ -1,4 +1,5 @@
 import type { ListKey } from "./indexedDbStorage";
+import { isPositiveInteger, isRecord } from "./validation";
 
 export interface CopyGuestTasksRequest {
   operationId: string;
@@ -7,14 +8,6 @@ export interface CopyGuestTasksRequest {
   accountRevision: number | null;
   selectedIds: readonly number[];
   recopyIds?: readonly number[];
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function isPositiveInteger(value: unknown): value is number {
-  return typeof value === "number" && Number.isSafeInteger(value) && value > 0;
 }
 
 export function isAccountKey(value: unknown): value is `account:${string}` {

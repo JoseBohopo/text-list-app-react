@@ -11,7 +11,7 @@ export async function addTask(
   text: string,
   options: TaskOptions = {}
 ) {
-  await page.getByRole("button", { name: "Add item", exact: true }).click();
+  await page.getByRole("button", { name: "Add task", exact: true }).click();
 
   const dialog = page.getByRole("dialog");
   await dialog.getByRole("textbox", { name: "Item name" }).fill(text);
@@ -26,7 +26,7 @@ export async function addTask(
     await dialog.getByLabel("Due date (optional)").fill(options.dueDate);
   }
 
-  await dialog.getByRole("button", { name: "Add item" }).click();
+  await dialog.getByRole("button", { name: "Add task" }).click();
   await expect(dialog).toBeHidden();
 }
 

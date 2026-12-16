@@ -13,6 +13,9 @@ const { loadGuestTasksWithIdentities, readGuestCopyHistory } = vi.hoisted(
 
 vi.mock("../../../store/indexedDbStorage", () => ({
   accountListKey: (id: string) => `account:${id}`,
+}));
+
+vi.mock("../../../store/guestTaskCopyStorage", () => ({
   readGuestCopyHistory,
 }));
 

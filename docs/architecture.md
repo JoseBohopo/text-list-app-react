@@ -5,16 +5,16 @@
 UI components → Zustand store → persistence adapter → IndexedDB
 
 The store manages task operations and undo history. IndexedDB stores tasks,
-filters and history locally; it does not synchronize across devices.
+filters and history locally. Account tasks also synchronize through Supabase.
 
 ## Decisions
 
 ### Account workspaces and guest copy
 
-Supabase Auth identifies the current account. Task data stays in IndexedDB:
-the guest and each account have separate local workspace records. These
-records are not synchronized across devices or protected from someone with
-access to the same browser profile.
+Supabase Auth identifies the current account. Guest and account workspaces
+have separate local records. Account tasks synchronize across devices;
+guest tasks, filters and undo history remain local. Workspace separation
+does not protect data from someone with access to the same browser profile.
 
 Users can select guest tasks to copy into their account workspace without
 deleting the originals. The request is persisted and processed before the
